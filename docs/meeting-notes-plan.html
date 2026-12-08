@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Otter Meeting Notes Plan</title>
+<meta name="claude:search" content="A plan for letting a browser extension take notes in Google Meet calls: it records the call's sound, copies Meet's live captions as the transcript and saves a picture whenever the shared screen changes, so an AI can write the summary later. Shows the flow from the Meet tab to a folder on the computer, the step-by-step meeting, the reasons behind each choice, the browser rules it must follow, risks and a phased build plan.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700;800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* VOICE  work: a plan the owner must understand before building, plain words, every decision kept
+   IDEA   the OtterBridge console: inset grouped rows, one big title, a hero card that follows the theme
+   PICTURE the journey of a meeting: Meet tab, Otter, your PC, Claude, as four stations with a dot travelling
+   COLOUR navy-tinted grey ground / deep navy; orange for the one main point, cyan for "live", blue for links
+   TYPE   Atkinson Hyperlegible Next 800 titles + 400 body, JetBrains Mono for tool and file names
+   LAYOUT title and answer across the top, the four-station picture full width beneath; stacks on a phone */
+:root{color-scheme:light dark;
+--ground:light-dark(#EEF2F8,#06142E);--surface:light-dark(#FFFFFF,#0B1F44);--s2:light-dark(#F5F8FC,#0E2550);
+--ink:light-dark(#0B1F44,#FFFFFF);--text:light-dark(#14223D,#E6ECF5);--muted:light-dark(#5B6A80,#A3B1C6);
+--line:light-dark(#E3E9F2,#1A3366);--line2:light-dark(#CCD6E5,#26467C);
+--tint:light-dark(#FF5A00,#FF6A1F);--tsoft:light-dark(#FFEADD,#3A2418);--tink:light-dark(#B23D00,#FF9B63);
+--blue:light-dark(#0B6BD3,#5AAEFF);--cyan:light-dark(#168BFF,#22D3EE);
+--good:light-dark(#16824A,#45D492);--warn:light-dark(#965500,#FFBE5C);--bad:light-dark(#C8261A,#FF7A6E);
+--hero:light-dark(#FFFFFF,#0F2A5C);--ease:cubic-bezier(.22,1,.36,1)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--ground);color:var(--text);font:17px/1.55 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(20px,4vw)}
+h1,h2,h3{color:var(--ink);font-weight:800;letter-spacing:-.025em;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,46px);line-height:1.05}
+h2{font-size:clamp(24px,3vw,30px);line-height:1.1;margin-bottom:8px}
+h3{font-size:19px;line-height:1.2}
+p{margin:0 0 12px;max-width:68ch}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em;overflow-wrap:anywhere}
+a{color:var(--blue)}
+.muted{color:var(--muted)}
+header{padding:40px 0 20px}
+.answer{font-size:20px;line-height:1.45;color:var(--ink);max-width:62ch;margin-top:14px}
+.answer b{color:var(--tink)}
+.nav{display:flex;gap:8px;overflow-x:auto;padding:16px 0 4px;scrollbar-width:none}
+.nav a{flex:none;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-size:15px;font-weight:700}
+.nav a:hover{border-color:var(--line2)}
+@media(min-width:900px){.navbar{position:sticky;top:0;z-index:5;background:var(--ground)}}
+section{padding:36px 0 8px}
+.lead{color:var(--muted);margin-bottom:20px}
+/* hero journey */
+.hero{background:var(--hero);border-radius:28px;padding:24px;box-shadow:0 10px 30px -18px rgb(11 31 68 / .35);position:relative;overflow:hidden}
+.hero::after{content:"";position:absolute;right:-120px;top:-120px;width:300px;height:300px;border-radius:50%;background:radial-gradient(var(--tsoft),transparent 70%);pointer-events:none}
+.journey{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr) 92px minmax(0,1fr) 92px minmax(0,1fr);align-items:stretch;position:relative;z-index:1}
+.st{background:var(--s2);border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.st h3{font-size:18px}
+.st .where{font-size:14px;color:var(--muted);margin-top:-6px}
+.st svg{width:100%;height:auto;display:block}
+.hop{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;padding:0 6px;text-align:center;font-size:13px;line-height:1.3;color:var(--muted)}
+.wire{position:relative;width:100%;height:2px;background:var(--line2)}
+.wire::after{content:"";position:absolute;right:-2px;top:-5px;border:6px solid transparent;border-left:8px solid var(--line2);border-right:0}
+.wire i{position:absolute;top:-4px;left:0;width:10px;height:10px;border-radius:50%;background:var(--cyan);animation:go 2.4s var(--ease) infinite}
+.hop:nth-of-type(4) .wire i{animation-delay:.8s}
+.hop:nth-of-type(6) .wire i{animation-delay:1.6s;background:var(--tint)}
+@keyframes go{from{left:0;opacity:0}15%{opacity:1}85%{opacity:1}to{left:calc(100% - 10px);opacity:0}}
+.ears{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.ears li{display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:center;background:var(--surface);border-radius:14px;padding:8px 10px;font-size:14px;line-height:1.25}
+.ears b{display:block;color:var(--ink);font-size:15px}
+.ic{width:34px;height:34px;border-radius:10px;background:var(--s2);display:grid;place-items:center;color:var(--ink)}
+.ic svg{width:20px;height:20px}
+.files{font-family:"JetBrains Mono",monospace;font-size:13px;line-height:1.7;background:var(--surface);border-radius:14px;padding:10px 12px;color:var(--text)}
+.files span{color:var(--muted)}
+.sum{background:var(--surface);border-radius:14px;padding:12px;font-size:14px;line-height:1.4}
+.sum b{color:var(--ink)}
+.sum ul{margin:6px 0 0;padding-left:18px}
+.caption{font-size:14px;color:var(--muted);margin:14px 4px 0;position:relative;z-index:1}
+@media(max-width:1080px){.journey{grid-template-columns:minmax(0,1fr)}.hop{flex-direction:row;justify-content:flex-start;padding:10px 18px;text-align:left}.wire{width:2px;height:34px;flex:none}.wire::after{right:-5px;top:auto;bottom:-2px;border:6px solid transparent;border-top:8px solid var(--line2);border-bottom:0}.wire i{left:-4px;animation-name:down}.st{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;column-gap:16px}.st>h3,.st>.where{grid-column:1/-1}}
+@keyframes down{from{top:0;opacity:0}15%{opacity:1}85%{opacity:1}to{top:calc(100% - 10px);opacity:0}}
+@media(max-width:600px){.st{display:flex}.hero{padding:16px;border-radius:22px}}
+@media(prefers-reduced-motion:reduce){.wire i{animation:none;opacity:0}}
+/* grouped rows */
+.group{background:var(--surface);border-radius:20px;overflow:hidden}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;padding:16px 20px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row b{color:var(--ink);font-size:17px;display:block}
+.row .s{color:var(--muted);font-size:15px;display:block;margin-top:2px}
+.row .v{text-align:right;font-size:15px;color:var(--muted);white-space:nowrap}
+.attn{color:var(--warn)!important;font-weight:700}.ok{color:var(--good)!important;font-weight:700}.bad{color:var(--bad)!important;font-weight:700}
+/* steps */
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px}
+.step{background:var(--surface);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.step .when{font-size:14px;font-weight:700;color:var(--tink)}
+.step p{font-size:16px;margin:0}
+.step .who{font-size:14px;color:var(--muted);margin-top:auto;padding-top:6px;border-top:1px solid var(--line)}
+/* two col */
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
+.card{background:var(--surface);border-radius:22px;padding:20px}
+.card h3{margin-bottom:6px}
+.card p{font-size:16px}
+.chose{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:10px}
+.chose div{border-radius:14px;padding:10px 12px;font-size:15px;line-height:1.35}
+.chose .yes{background:var(--tsoft)}.chose .no{background:var(--s2);color:var(--muted)}
+.chose b{display:block;color:var(--ink);font-size:14px;margin-bottom:2px}
+@media(max-width:480px){.chose{grid-template-columns:minmax(0,1fr)}}
+/* phases */
+.phases{display:grid;gap:14px}
+.ph{background:var(--surface);border-radius:22px;padding:20px;display:grid;grid-template-columns:150px minmax(0,1fr) minmax(0,1fr);gap:20px}
+.ph .tag{font-size:30px;font-weight:800;color:var(--ink);line-height:1;letter-spacing:-.02em}
+.ph .tag small{display:block;font-size:14px;font-weight:700;color:var(--muted);letter-spacing:0;margin-top:6px}
+.ph h3{margin-bottom:6px}
+.ph ul{margin:0;padding-left:18px;font-size:16px}
+.ph .done{font-size:15px}
+.ph .done b{color:var(--ink);display:block;margin-bottom:4px}
+@media(max-width:860px){.ph{grid-template-columns:minmax(0,1fr);gap:10px}}
+.size{display:inline-block;margin-top:8px;font-size:14px;font-weight:700;color:var(--muted)}
+/* tables */
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--surface);border-radius:20px;overflow:hidden;font-size:16px}
+th,td{text-align:left;padding:13px 16px;border-top:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--muted);font-weight:700;border-top:0;background:var(--s2)}
+td:first-child{color:var(--ink);font-weight:700}
+@media(max-width:600px){table{font-size:14px}th,td{padding:8px 10px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:block;border:0;padding:3px 12px}.stack td::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted);font-weight:700}}
+details{background:var(--surface);border-radius:20px;padding:0 20px;margin-top:12px}
+summary{cursor:pointer;padding:16px 0;font-weight:800;color:var(--ink);font-size:17px}
+details[open] summary{border-bottom:1px solid var(--line);margin-bottom:12px}
+details ol,details ul{padding-left:20px;font-size:16px}
+details li{margin-bottom:8px}
+pre{background:var(--s2);border-radius:14px;padding:14px;overflow-x:auto;font-size:13px;line-height:1.55;font-family:"JetBrains Mono",monospace}
+.callout{background:var(--tsoft);border-radius:20px;padding:18px 20px;color:var(--ink)}
+.callout p{margin:0;max-width:none}
+.qs{counter-reset:q;display:grid;gap:10px}
+.q{background:var(--surface);border-radius:20px;padding:16px 20px}
+.q b{color:var(--ink)}
+.q .pick{color:var(--tink);font-weight:700}
+footer{padding:40px 0 60px;font-size:14px;color:var(--muted)}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Otter takes notes in your Google Meet calls</h1>
+  <p class="answer">It works, and most of the parts already exist. Otter <b>listens to the Meet tab you're in</b>, copies <b>Meet's own live captions</b> as the transcript (so we don't need our own speech-to-text yet), and saves <b>a picture each time the shared screen changes</b>. Everything goes into one folder on your PC. After the call, Claude reads that folder and writes the summary.</p>
+</header>
+</div>
+<div class="navbar"><div class="wrap"><nav class="nav" aria-label="Sections">
+  <a href="#journey">How it flows</a><a href="#meeting">A meeting, step by step</a><a href="#why">Why this way</a><a href="#rules">Rules we must follow</a><a href="#plan">Build plan</a><a href="#risks">Risks</a><a href="#questions">Your decisions</a>
+</nav></div></div>
+<div class="wrap">
+
+<section id="journey">
+<div class="hero">
+  <div class="journey" role="img" aria-label="A meeting travels from the Google Meet tab, through the Otter extension, to a folder on your PC, and Claude reads that folder to write the summary.">
+    <div class="st">
+      <h3>1. The Meet tab</h3><div class="where">In your Chrome, where you already are</div>
+      <svg viewBox="0 0 240 170" aria-hidden="true">
+        <rect width="240" height="170" rx="12" fill="#202124"/>
+        <g id="tile"><rect x="10" y="10" width="106" height="62" rx="8" fill="#3c4043"/></g>
+        <use href="#tile" x="114"/><use href="#tile" y="68"/><use href="#tile" x="114" y="68"/>
+        <rect x="10" y="10" width="106" height="62" rx="8" fill="none" stroke="#22D3EE" stroke-width="3"/>
+        <g fill="#8ab4f8"><circle cx="63" cy="35" r="11"/><path d="M43 72a20 16 0 0 1 40 0z"/></g>
+        <g fill="#f6aea9"><circle cx="177" cy="35" r="11"/><path d="M157 72a20 16 0 0 1 40 0z"/></g>
+        <g fill="#fdd663"><circle cx="63" cy="103" r="11"/><path d="M43 140a20 16 0 0 1 40 0z"/></g>
+        <rect x="124" y="88" width="106" height="30" rx="6" fill="#5f6368"/><rect x="130" y="94" width="94" height="4" rx="2" fill="#9aa0a6"/><rect x="130" y="102" width="70" height="4" rx="2" fill="#9aa0a6"/><rect x="130" y="110" width="80" height="4" rx="2" fill="#9aa0a6"/>
+        <rect x="16" y="118" width="208" height="22" rx="5" fill="#000" opacity=".8"/>
+        <text x="24" y="133" fill="#fff" font-size="12" font-family="system-ui,sans-serif"><tspan font-weight="700">Aisyah:</tspan> launch moves to Friday</text>
+        <rect x="98" y="148" width="44" height="14" rx="7" fill="#ea4335"/>
+      </svg>
+      <div class="where">Voices, slides and live captions</div>
+    </div>
+    <div class="hop"><div class="wire"><i></i></div>sound, picture and captions</div>
+    <div class="st">
+      <h3>2. Otter extension</h3><div class="where">Four listeners, started by one click from you</div>
+      <ul class="ears">
+        <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg></span><span><b>Call sound</b>everyone else's voices</span></li>
+        <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span><span><b>Your mic</b>your own voice</span></li>
+        <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M16 10.5a2 2 0 1 0 0 3"/></svg></span><span><b>Captions</b>who said what</span></li>
+        <li><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="6" width="18" height="13" rx="3"/><circle cx="12" cy="12.5" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg></span><span><b>Screen pictures</b>only when it changes</span></li>
+      </ul>
+    </div>
+    <div class="hop"><div class="wire"><i></i></div>sent every few seconds over Otter's existing link</div>
+    <div class="st">
+      <h3>3. OtterBridge on your PC</h3><div class="where">Writes one folder per meeting</div>
+      <div class="files">meetings/2026-12-08 Launch sync/<br>
+&nbsp;meeting.json <span>who, when</span><br>
+&nbsp;captions.jsonl <span>transcript</span><br>
+&nbsp;chat.jsonl<br>
+&nbsp;call-sound.webm<br>
+&nbsp;my-mic.webm<br>
+&nbsp;screens/ <span>38 pictures</span></div>
+      <div class="where">Nothing leaves your PC here</div>
+    </div>
+    <div class="hop"><div class="wire"><i></i></div>Claude asks for it with <code>read_meeting</code></div>
+    <div class="st">
+      <h3>4. Claude</h3><div class="where">After the call, when you ask</div>
+      <div class="sum"><b>Launch sync, 42 min</b><ul><li>Launch moves to Friday 11 Dec</li><li>Daniel fixes the sign-in bug by Wed</li><li>Open: who writes the release note?</li></ul></div>
+      <div class="where">Summary, actions, decisions</div>
+    </div>
+  </div>
+  <p class="caption">Sample meeting and names, to show the shape. Blue dots move while the call is live; the orange one is Claude reading the folder afterwards.</p>
+</div>
+</section>
+
+<section id="meeting">
+<h2>A meeting, step by step</h2>
+<p class="lead">What you do, what Otter does, and what Claude does. This is the first version: you're in the call and Otter is listening alongside you.</p>
+<div class="steps">
+  <div class="step"><span class="when">Once, at setup</span><h3>Allow the microphone</h3><p>Otter's settings page asks Chrome for mic access one time. Chrome won't let the hidden recorder ask during the call, so we ask up front.</p><span class="who">You: one click, never again</span></div>
+  <div class="step"><span class="when">Call starts</span><h3>Say "take notes"</h3><p>Tell Claude, or just press the Otter shortcut (for example Alt+Shift+N) while on the Meet tab. Chrome only allows tab recording after you've clicked Otter or pressed its shortcut on that tab.</p><span class="who">You: one click or shortcut</span></div>
+  <div class="step"><span class="when">First seconds</span><h3>Otter gets ready</h3><p>Turns on Meet's captions (only you see them), starts both recordings, and posts a short note in the meeting chat saying notes are being taken. The Otter icon shows a red dot.</p><span class="who">Otter: automatic</span></div>
+  <div class="step"><span class="when">During the call</span><h3>It listens quietly</h3><p>Every 5 seconds a piece of sound goes to the folder. Each caption line is saved with the speaker's name and time. When a slide or shared screen changes, a picture is kept.</p><span class="who">You: nothing. Call sound still plays normally</span></div>
+  <div class="step"><span class="when">Call ends</span><h3>The folder is closed</h3><p>Otter stops when you leave the call, when you click stop, or when Claude calls <code>meeting_stop</code>. The participant list and chat are saved too.</p><span class="who">Otter: automatic</span></div>
+  <div class="step"><span class="when">Afterwards</span><h3>Claude writes it up</h3><p>Ask "summarise my last meeting". Claude reads the transcript and the slide pictures and writes the summary, decisions and action items, in chat or as a doc.</p><span class="who">Claude: reads about 12,000 words of text per hour of call</span></div>
+</div>
+</section>
+
+<section id="why">
+<h2>Why this way, and not the alternatives</h2>
+<p class="lead">Four choices shape the plan. For each: what we picked, what we didn't, and why.</p>
+<div class="two">
+  <div class="card"><h3>Ride along before sending a stand-in</h3><p>Recording the tab you're already in uses what Otter has today. Sending a separate "secretary" to attend for you needs a second Google account, someone to let it in, and a way around Chrome's click rule. That comes later.</p>
+    <div class="chose"><div class="yes"><b>Picked</b>Otter records the call you're in</div><div class="no"><b>Later</b>Secretary joins on its own (Phase 3)</div></div></div>
+  <div class="card"><h3>Meet's captions as the transcript</h3><p>Meet already turns speech into text live, and puts a name on each line. Copying it gives us a transcript with speakers on day one, at no cost. Several existing extensions already do this, so we know it works. We keep the audio as the master copy for our own speech-to-text later.</p>
+    <div class="chose"><div class="yes"><b>Picked</b>Copy Meet's captions now, keep the audio</div><div class="no"><b>Later</b>Whisper on your PC (Phase 2)</div></div></div>
+  <div class="card"><h3>Pictures, not video</h3><p>Claude reads pictures but can't watch a video. So Otter checks the screen every 2 seconds and keeps a picture only when it has clearly changed, about 30 to 80 per hour. That catches every slide without hours of video.</p>
+    <div class="chose"><div class="yes"><b>Picked</b>A picture per new slide or screen</div><div class="no"><b>Not now</b>Full video recording</div></div></div>
+  <div class="card"><h3>Two sound tracks, not one</h3><p>Meet doesn't play your own voice back to you, so recording the tab alone misses everything you say. We record the call and your mic separately. That also tells us for certain which lines are yours.</p>
+    <div class="chose"><div class="yes"><b>Picked</b><code>call-sound</code> + <code>my-mic</code></div><div class="no"><b>Not chosen</b>One mixed file</div></div></div>
+</div>
+<details><summary>Why not just use Google's own transcript or Gemini notes?</summary>
+<p>Google's built-in transcripts and "Take notes for me" only come with certain paid Workspace plans, the meeting's organiser must allow them, and they go to Google Drive. Otter works in any call you can join, including other organisations' calls, and keeps everything on your PC. If you have those Workspace features, they are a fine backup.</p>
+</details>
+</section>
+
+<section id="rules">
+<h2>The rules Chrome and Meet make us follow</h2>
+<p class="lead">These are the realistic limits. None of them blocks the first version, but each one shapes how it works.</p>
+<div class="group">
+  <div class="row"><span><b>You must start it with a click or shortcut</b><span class="s">Chrome only lets an extension record a tab after you've used the extension on that tab. Claude can't start a recording on its own, which is also good for consent.</span></span><span class="v attn">Shapes Phase 3</span></div>
+  <div class="row"><span><b>Recording a tab silences it for you</b><span class="s">Once captured, the tab's sound stops playing unless Otter plays it back. Otter plays it back for you, so you still hear the call.</span></span><span class="v ok">Handled</span></div>
+  <div class="row"><span><b>The recorder can't ask for the mic</b><span class="s">The hidden recorder page can't show Chrome's permission prompt, so the mic is allowed once from Otter's settings page.</span></span><span class="v ok">Handled</span></div>
+  <div class="row"><span><b>Captions must be on, in the right language</b><span class="s">Otter turns them on for you; only you see them. Meet must support the language being spoken, and mixed-language calls caption badly. The audio still has everything.</span></span><span class="v attn">Check your languages</span></div>
+  <div class="row"><span><b>Meet changes its page without warning</b><span class="s">The caption reader finds captions by the page's layout. When Google changes it, captions stop saving until we update Otter. Audio and pictures keep working, and Otter warns you within a minute.</span></span><span class="v attn">Ongoing upkeep</span></div>
+  <div class="row"><span><b>Others can't see that Otter is recording</b><span class="s">Unlike Meet's own recording, an extension doesn't show a banner. Rules on recording people differ by country, so Otter posts a chat note by default. You can switch it off, at your own responsibility.</span></span><span class="v bad">Needs your call</span></div>
+</div>
+</section>
+
+<section id="plan">
+<h2>Build plan</h2>
+<p class="lead">A short test first, so we prove the hard parts before building the rest. Sizes are rough estimates of working days.</p>
+<div class="phases">
+  <div class="ph"><div class="tag">Phase 0<small>Proof test · 1–2 days</small></div>
+    <div><h3>Prove the four hard parts</h3><ul><li>Record a Meet tab and still hear it</li><li>Record the mic from the hidden recorder</li><li>Read the live captions with names</li><li>Spot a slide change from the picture stream</li></ul></div>
+    <div class="done"><b>Done when</b>A 10-minute test call with two people gives two clean sound files, a caption file with both names, and a picture per slide. If one fails, we change the plan before going further.</div></div>
+  <div class="ph"><div class="tag">Phase 1<small>Version 0.14 · about 1 week</small></div>
+    <div><h3>Notes in calls you're in</h3><ul><li>Start by click, shortcut or "take notes"</li><li>Captions, chat, participants, both sound tracks, screen pictures</li><li>The meeting folder and the chat note</li><li>New tools: <code>meeting_notes</code> (start, status, stop) and <code>meetings</code> (list, read)</li></ul></div>
+    <div class="done"><b>Done when</b>A real one-hour call produces a complete folder, Claude summarises it from <code>read_meeting</code>, and the recording survives Chrome putting Otter to sleep, a dropped connection and the computer sleeping briefly.</div></div>
+  <div class="ph"><div class="tag">Phase 2<small>Version 0.15 · 3–5 days</small></div>
+    <div><h3>Our own speech-to-text</h3><ul><li>Whisper runs on your PC (your graphics card) over the saved sound</li><li>Fills gaps where captions failed or the language wasn't supported</li><li>Lines up Whisper's text with caption names and times</li></ul></div>
+    <div class="done"><b>Done when</b>A call with captions switched off still gets a usable transcript, with your own lines marked as yours.</div></div>
+  <div class="ph"><div class="tag">Phase 3<small>Version 0.16 · 1–2 weeks, uncertain</small></div>
+    <div><h3>The secretary attends for you</h3><ul><li>A separate Chrome profile signed in to its own Google account</li><li>Claude opens the link, turns off camera and mic, asks to join</li><li>Shows up as "Secretary", so everyone knows</li><li>Open problem: recording sound with nobody there to click</li></ul></div>
+    <div class="done"><b>Done when</b>The secretary joins a call you're not in, gets let in, and brings back captions and pictures. Sound depends on the open problem: if no clean fix exists, the secretary works from captions only.</div></div>
+</div>
+</section>
+
+<section id="tools">
+<h2>What Claude will be able to call</h2>
+<p class="lead">Two new tools, built like Otter's flow tools (<code>record_flow</code> and <code>flows</code>). A recording can last an hour, so starting and stopping are separate calls.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Tool</th><th>In plain words</th><th>Gives back</th></tr></thead>
+<tbody>
+<tr><td><code>meeting_notes start</code></td><td>Ask to take notes on the Meet call. Otter shows ASK on its icon and a banner on the call; you press "Take notes"</td><td>"Waiting for your click"</td></tr>
+<tr><td><code>meeting_notes status</code></td><td>Is it still recording, and is everything working?</td><td>Minutes so far, caption lines, pictures, your mic, any warning</td></tr>
+<tr><td><code>meeting_notes stop</code></td><td>Stop and close the folder</td><td>The folder path and totals</td></tr>
+<tr><td><code>meetings list</code></td><td>Which meetings are saved?</td><td>Title, date, length, speakers</td></tr>
+<tr><td><code>meetings read</code></td><td>Give me the transcript, chat, details or pictures of one meeting</td><td>Text with names and times, or pictures a few at a time</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="risks">
+<h2>Risks</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Risk</th><th>How likely</th><th>What we do</th></tr></thead>
+<tbody>
+<tr><td>Meet changes its caption layout</td><td>Certain, now and then</td><td>Keep the caption reader in one small file, test it in Phase 0, warn you when captions go quiet while sound is still coming in</td></tr>
+<tr><td>The Chrome Web Store asks for a new review</td><td>Likely</td><td>Two new permissions (tab recording and a hidden recorder page). Chrome may ask existing users to approve them on update</td></tr>
+<tr><td>Long calls fill memory or lose data</td><td>Low</td><td>Sound goes to disk every 5 seconds, so a crash loses at most a few seconds</td></tr>
+<tr><td>Captions poor for accents or mixed languages</td><td>Medium</td><td>The audio is always kept; Phase 2's Whisper fixes it</td></tr>
+<tr><td>Recording people without their knowledge</td><td>Up to you</td><td>The chat note is on by default, and the secretary shows up by name</td></tr>
+<tr><td>The secretary can't record sound alone</td><td>Medium</td><td>Treated as an open question in Phase 3; captions and pictures work without it</td></tr>
+</tbody></table></div>
+<details><summary>Technical details</summary>
+<ol>
+<li><b>Permissions</b> added to the extension: <code>tabCapture</code> and <code>offscreen</code>, plus a <code>commands</code> shortcut. Pressing the shortcut counts as using Otter on that tab, like clicking the icon.</li>
+<li><b>Start:</b> the background worker calls <code>chrome.tabCapture.getMediaStreamId({targetTabId})</code> and passes the id straight to an offscreen document (reason <code>USER_MEDIA</code>). The id works once and expires within seconds, so there's no waiting in between.</li>
+<li><b>Recorder:</b> the offscreen page opens the tab with <code>getUserMedia({audio:{mandatory:{chromeMediaSource:'tab',chromeMediaSourceId}}, video:{…}})</code>, plays the audio back through an <code>AudioContext</code> so you still hear it, and records it with <code>MediaRecorder</code> (Opus, about 32 kbps, a piece every 5 s). The mic is a second <code>getUserMedia</code> and a second recorder.</li>
+<li><b>Pictures:</b> a frame is taken from the captured video every 2 s, shrunk to 32×18 and compared with the last one kept; above a set difference it's saved as a 1280-wide WebP.</li>
+<li><b>Captions, chat, people:</b> a Meet-only content script watches the caption area with a <code>MutationObserver</code>, merges a speaker's growing line into one entry and saves it when it settles.</li>
+<li><b>Transport:</b> chunks go over the existing paired WebSocket as base64 messages (well under the 32 MB limit) and the server appends them to <code>~/.otterbridge/meetings/&lt;id&gt;/</code>, the same home folder Otter uses today.</li>
+<li><b>Sizes:</b> about 15 MB of sound per track per hour, 5–10 MB of pictures, under 1 MB of text.</li>
+</ol>
+<pre>{"t":"00:14:32","who":"Aisyah","text":"Let's move the launch to Friday."}
+{"t":"00:14:39","who":"You","text":"Works for me if the sign-in bug is fixed."}</pre>
+<p class="muted">Sources: <a href="https://developer.chrome.com/docs/extensions/reference/api/tabCapture">Chrome tabCapture reference</a>, <a href="https://github.com/sughodke/google-meet-transcripts">an open-source Meet caption recorder</a>, <a href="https://chromewebstore.google.com/detail/meet-transcript/jkdogkallbmmdhpdjdpmoejkehfeefnb">Meet Transcript extension</a>.</p>
+</details>
+</section>
+
+<section id="questions">
+<h2>Your decisions before we start</h2>
+<p class="lead">My recommended answer is under each one. "Go with your picks" works.</p>
+<div class="qs">
+  <div class="q"><b>1. Chat note when notes start: on by default, or off?</b><br><span class="pick">Pick: on, with a setting to turn it off.</span> It's the simplest way to stay on the right side of recording rules.</div>
+  <div class="q"><b>2. Which languages are spoken in your calls?</b><br><span class="pick">Pick: test English first in Phase 0, then any others you use.</span> This decides how soon Phase 2 matters.</div>
+  <div class="q"><b>3. Keep the sound files after the summary, or delete them?</b><br><span class="pick">Pick: keep them for 30 days, then delete.</span> About 30 MB per hour of call.</div>
+  <div class="q"><b>4. Is Phase 3 (the secretary attending alone) something you'd actually use soon?</b><br><span class="pick">Pick: decide after Phase 1.</span> It's the uncertain part, and Phase 1 shows how good the notes are.</div>
+</div>
+<div class="callout" style="margin-top:20px"><p><b>Next step:</b> Phase 0, the 1–2 day proof test. Nothing in the shipped extension changes until it passes.</p></div>
+</section>
+
+<footer>Plan for OtterBridge Browser, written 8 December 2026. Meeting names and figures in the pictures are samples.</footer>
+</div>
+</body>
+</html>

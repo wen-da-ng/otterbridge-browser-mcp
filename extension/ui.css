@@ -1,0 +1,143 @@
+/* Otter's look, shared by the popup and the settings page: the OtterBridge
+   design language (see the otterbridge-design skill). Navy-tinted grey /
+   deep navy grounds, white / navy cards, one row style, colour only for the
+   main button (orange), selection (blue) and attention (amber / red text).
+   Light and dark follow the system. Fonts are bundled (no network). */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal; font-display: swap; font-weight: 200 800;
+  src: url("fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal; font-display: swap; font-weight: 200 800;
+  src: url("fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal; font-display: swap; font-weight: 100 800;
+  src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+:root {
+  color-scheme: light dark;
+  --ground: #EEF2F8; --surface: #FFFFFF; --s2: #F5F8FC;
+  --ink: #0B1F44; --text: #14223D; --muted: #5B6A80; --faint: #8592A6;
+  --line: #E3E9F2; --line2: #CCD6E5;
+  --tint: #FF5A00; --on-tint: #0B1F44; --tsoft: #FFEADD; --tink: #B23D00;
+  --blue: #0B6BD3; --good: #16824A; --warn: #965500; --bad: #C8261A; --bad-soft: #FDECEA;
+  --seg-track: #E3E9F2; --seg-on: #FFFFFF; --hero: #FFFFFF;
+  --shadow: 0 1px 2px rgb(11 31 68 / .06), 0 8px 24px -12px rgb(11 31 68 / .18);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --sans: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #06142E; --surface: #0B1F44; --s2: #0E2550;
+    --ink: #FFFFFF; --text: #E6ECF5; --muted: #A3B1C6; --faint: #7889A3;
+    --line: #1A3366; --line2: #26467C;
+    --tint: #FF6A1F; --tsoft: #3A2418; --tink: #FF9B63;
+    --blue: #5AAEFF; --good: #45D492; --warn: #FFBE5C; --bad: #FF7A6E; --bad-soft: #3A1717;
+    --seg-track: #0E2550; --seg-on: #2A4C86; --hero: #0F2A5C;
+    --shadow: 0 1px 2px rgb(0 0 0 / .25), 0 8px 24px -12px rgb(0 0 0 / .5);
+  }
+}
+
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 16px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+[hidden] { display: none !important; }
+h1, h2, h3 { color: var(--ink); font-weight: 800; letter-spacing: -.025em; margin: 0; text-wrap: balance; }
+.mono { font-family: var(--mono); font-size: 14px; letter-spacing: .01em; }
+.muted { color: var(--muted); }
+.amber { color: var(--warn) !important; }
+.red { color: var(--bad) !important; }
+.green { color: var(--good) !important; }
+.accent { color: var(--tink) !important; }
+
+/* Inset grouped list: one row style everywhere. */
+.group { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 11px 16px; border: 0; background: none; text-align: left; position: relative; color: inherit; }
+.row + .row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--line); }
+button.row:hover { background: var(--s2); }
+.row .t { flex: 1; min-width: 0; }
+.row .t > b { display: block; font-size: 16px; color: var(--ink); font-weight: 700; }
+.row .t > small { display: block; font-size: 13px; color: var(--muted); }
+.row .t > small.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .v { font-size: 14px; color: var(--muted); white-space: nowrap; max-width: 46%; overflow: hidden; text-overflow: ellipsis; }
+.row.wide { flex-wrap: wrap; row-gap: 8px; }
+.row.wide > .seg { width: 100%; }
+.chev { color: var(--faint); font-size: 20px; line-height: 1; }
+
+/* Switch (role=switch button). */
+.sw { position: relative; width: 46px; height: 28px; flex: none; border: 0; border-radius: 999px; background: var(--line2); padding: 0; transition: background .18s var(--ease); }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform .2s var(--ease); }
+.sw[aria-checked="true"] { background: var(--good); }
+.sw[aria-checked="true"]::after { transform: translateX(18px); }
+.sw.danger[aria-checked="true"] { background: var(--tint); }
+.sw:disabled { opacity: .5; cursor: default; }
+
+/* Segmented control: four or fewer options. */
+.seg { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 12px; background: var(--seg-track); border: 1px solid var(--line); }
+.seg button { border: 0; background: none; padding: 7px 12px; border-radius: 9px; font-weight: 700; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: 0 1px 3px rgb(11 31 68 / .15); }
+.seg button:hover:not([aria-pressed="true"]) { color: var(--ink); }
+
+/* Buttons. */
+.btn-main { width: 100%; height: 50px; border: 0; border-radius: 999px; background: var(--tint); color: var(--on-tint); font-weight: 800; font-size: 17px; transition: transform .12s var(--ease), filter .15s; }
+.btn-main:hover { filter: brightness(1.05); }
+.btn-main:active { transform: scale(.98); }
+.btn-main:disabled { opacity: .5; cursor: default; transform: none; }
+.btn { height: 44px; padding: 0 16px; border: 1px solid var(--line2); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 800; font-size: 15px; white-space: nowrap; }
+.btn:hover { background: var(--s2); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.small { height: 36px; padding: 0 14px; font-size: 14px; }
+.btn.danger { color: var(--bad); }
+.link { border: 0; background: none; padding: 0; color: var(--blue); font-weight: 700; font-size: 14px; }
+.link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.x { border: 0; background: none; color: var(--faint); font-size: 16px; width: 36px; height: 36px; border-radius: 10px; flex: none; }
+.x:hover { color: var(--bad); background: var(--s2); }
+
+/* Fields. */
+.field { width: 100%; height: 46px; border: 1px solid var(--line2); border-radius: 14px; background: var(--surface); padding: 0 12px; font-size: 16px; color: var(--ink); }
+.field::placeholder { color: var(--faint); }
+.field:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 25%, transparent); }
+textarea.field { height: auto; min-height: 84px; padding: 10px 12px; resize: vertical; line-height: 1.45; }
+/* Dropdowns: the same field look, with a chevron instead of Chrome's own. */
+select.field {
+  -webkit-appearance: none; appearance: none; width: auto; height: 40px; padding: 0 36px 0 12px;
+  border-radius: 12px; font-weight: 700; font-size: 15px; cursor: pointer;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238592A6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center / 12px 8px;
+}
+select.field:hover { border-color: var(--faint); }
+select.field option { background: var(--surface); color: var(--ink); }
+
+/* Options in a list (radio rows). */
+.opt { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; border: 0; background: none; padding: 12px 16px; position: relative; color: inherit; }
+.opt + .opt::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--line); }
+.opt:hover { background: var(--s2); }
+.opt b { display: block; font-size: 16px; color: var(--ink); }
+.opt span { font-size: 13px; color: var(--muted); }
+.opt .radio { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line2); flex: none; margin-top: 1px; }
+.opt[aria-checked="true"] .radio { border: 7px solid var(--blue); }
+
+/* Toast (Undo). */
+.toast { position: fixed; left: 14px; right: 14px; bottom: 14px; background: var(--ink); color: var(--ground); border-radius: 14px; padding: 12px 14px; font-size: 14px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; gap: 10px; transform: translateY(150%); opacity: 0; visibility: hidden; transition: transform .35s var(--ease), opacity .2s, visibility 0s .35s; z-index: 10; max-width: 560px; margin: 0 auto; }
+/* Fully hidden when not showing: slid down alone, a sliver peeked out at the
+   bottom of the popup. */
+.toast.on { transform: none; opacity: 1; visibility: visible; transition: transform .35s var(--ease), opacity .2s, visibility 0s; }
+.toast button { border: 0; background: none; color: var(--tint); font-weight: 800; }
+
+/* Live dot (recording). */
+.live { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--bad); }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); animation: otter-blink 1.4s infinite; }
+@keyframes otter-blink { 50% { opacity: .25; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

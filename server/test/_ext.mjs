@@ -71,7 +71,7 @@ export async function connectFakeExtension(port, opts = {}) {
 async function connectOnce(port, opts) {
   // open: "Require pairing" switched off — resolves once the server lets it
   // in (which may wait for the user's OK), rejects if refused.
-  const { onCommand, hello, unpaired = false, open = false, macPort = port } = opts;
+  const { onCommand, onTyped, hello, unpaired = false, open = false, macPort = port } = opts;
   const code = unpaired || open ? null : (opts.code ?? (await pairingCode()));
   const ws = new WebSocket(`ws://localhost:${port}`);
   const seen = [];      // action names, in order
@@ -80,6 +80,7 @@ async function connectOnce(port, opts) {
   const received = [];  // every message type before pairing (for assertions)
   const pairingStates = []; // the computer's "required" setting, as the server reports it
   const pings = [];         // the live-session list of each heartbeat
+  const clientLists = [];   // the AI app names of each heartbeat
   let ns, ne, settle;
   const paired = new Promise((res, rej) => { settle = { res, rej }; });
   paired.catch(() => {});
@@ -109,8 +110,8 @@ async function connectOnce(port, opts) {
     if (msg.type === "auth_failed") { settle.rej(new Error(`auth_failed ${msg.reason}`)); return; }
     if (msg.type === "bridges") { (msg.ports || []).forEach((p) => announced.add(p)); return; }
     if (msg.type === "pairing_state") { pairingStates.push(msg.required); return; }
-    if (msg.type === "ping") { pings.push(msg.agents || []); return; }
-    if (msg.type) { received.push(msg.type); return; } // ping, ...
+    if (msg.type === "ping") { pings.push(msg.agents || []); clientLists.push(msg.clients || []); return; }
+    if (msg.type) { received.push(msg.type); onTyped?.(msg); return; } // meeting_ack, ...
     received.push("command");
     seen.push(msg.action);
     msgs.push(msg);
@@ -121,7 +122,7 @@ async function connectOnce(port, opts) {
   ws.on("close", () => settle.rej(new Error("closed before pairing")));
   await new Promise((res, rej) => { ws.on("open", res); ws.on("error", rej); });
   await paired;
-  return { ws, seen, msgs, announced, received, pairingStates, pings };
+  return { ws, seen, msgs, announced, received, pairingStates, pings, clientLists };
 }
 
 // Streamable-HTTP transport with the pairing code as bearer token.

@@ -122,13 +122,13 @@ and for the extension click the green **Code** button on the repo page →
   An agent's window is grouped only while the agent works (the group dissolves
   30 s after its last action), so closing an idle agent window yourself leaves
   nothing behind; OtterBridge also closes agent windows 5 minutes after their
-  session ends, and **Close agent windows** in the popup does it at once.
+  session ends, and Settings → General → **Close agent windows now** does it at once.
   Delete older leftovers once by right-clicking them → **Delete group**.
 </details>
 
 ## What your AI can do
 
-Forty-four tools, each taking an optional `tab` id — plus multi-tab,
+Forty-six tools, each taking an optional `tab` id — plus multi-tab,
 multi-agent control where every MCP session works in its own Chrome window and
 colored tab group. Everything that reads or acts on a page also works **inside
 iframes** (payment forms, embedded editors, nested frames) and **shadow DOM**
@@ -252,10 +252,10 @@ A real recorded example lives in
 
 Do a task **yourself, once**, and let the AI repeat it with new values.
 
-1. **Record.** In the Otter popup press **Record this tab** — the toolbar icon
-   shows a red **REC** — and do the task in that tab: fill the form, pick
-   options, click through. Reopen the popup to see `Recording · N steps`, then
-   **Stop**, name the flow and **Save** (or **Discard**). The AI can start the
+1. **Record.** On the website, open the Otter popup and press **Record a
+   flow** (the toolbar icon shows a red **REC**), then do the task in that tab:
+   fill the form, pick options, click through. Reopen the popup to see the step
+   count, then **Stop**, name the flow and **Save** (or **Discard**). The AI can start the
    same thing with `record_flow(action="start")` — you're asked to approve it
    first — and save it with `record_flow(action="stop", name=…)`.
 2. **Replay.** Ask Claude to run it by name: `run_flow(name, vars?)` replays it
@@ -265,7 +265,8 @@ Do a task **yourself, once**, and let the AI repeat it with new values.
    `run_flow("Order lunch", {"email": "someone@example.com"})`. Destructive
    clicks (Submit, Pay, Send, …) still ask you, exactly as when the AI clicks
    them itself.
-3. **Manage.** Saved flows are listed in the popup (✕ deletes one). The AI uses
+3. **Manage.** Popup → **Saved flows** lists them; ✕ deletes one, with Undo
+   for 5 seconds. The AI uses
    `flows(action="list" | "get" | "save" | "delete")` — e.g. to fix a step
    that stopped matching the page and save the flow back. Replacing or deleting
    a flow asks you first.
@@ -289,6 +290,80 @@ page. A target that isn't unique inside an **iframe** is remembered by its
 position among matches in that frame, but replay counts matches across all
 frames — so it can pick the wrong frame's element; unique targets (the usual
 case) aren't affected.
+</details>
+
+<details>
+<summary><b>Meeting notes in Google Meet (2): <code>meeting_notes</code>, <code>meetings</code></b></summary>
+
+Otter takes notes in a Google Meet call you're in, so Claude can write the
+summary, decisions and action items afterwards.
+
+1. **Start.** On the Meet call, click the Otter icon and press **Take notes**
+   (or press **Alt+Shift+N** on the call; change it at
+   `chrome://extensions/shortcuts`). Tick or untick **Tell everyone in the
+   chat** first. The AI can ask with `meeting_notes(action="start")`: the
+   toolbar shows an orange **ASK** and the call a banner, but only you can
+   start it. Chrome lets an extension record a tab only after you click it
+   there.
+2. **While the call runs** (toolbar: red **REC**), Otter:
+   - turns on Meet's captions (only you see them) and saves each line with the
+     speaker's name and time. Meet's captions are the speech-to-text, so
+     there's no model to install;
+   - records the call's sound, and your microphone only while you're not
+     muted in Meet. Allow the microphone once in Otter's Settings → Meeting
+     notes;
+   - keeps a picture each time the shared screen changes (slides, demos);
+   - posts one chat message saying notes are being taken, if you chose to.
+     By default it says "Heads-up: I'm taking notes of this call with Claude
+     Code…", naming your AI app ("my AI assistant" if Otter can't tell which
+     app). Reword it in Otter's Settings → Meeting notes, up to 500 characters,
+     with `{assistant}` wherever the app's name should go. It's sent from your
+     account, and `meeting.json` records what it said.
+3. **Stop.** Notes stop when you leave the call, close the tab, press
+   **Stop** in the popup or the shortcut again, or the AI calls
+   `meeting_notes(action="stop")`. After 4 hours they stop on their own.
+4. **Read.** Ask Claude: "summarise my last meeting". `meetings(action="list")`
+   lists saved meetings; `meetings(action="read", id?, part?)` returns the
+   transcript as `[hh:mm:ss] Name: words` lines (paged), the `screens` as
+   pictures, the `chat`, or the `info`; `meetings(action="save_summary")`
+   saves Claude's summary next to the transcript.
+
+**Where it's saved.** On your computer, in **Documents\OtterBridge Meetings**,
+one folder per meeting named so you can find it:
+
+```
+Documents\OtterBridge Meetings\
+  2026-12-09 00.42 Launch sync\
+    transcript.txt      [00:00:19] Name: words — written as the call runs
+    summary.md          Claude's summary, once it saved one
+    screens\            a picture per screen change
+    data\               meeting.json, captions.jsonl, chat.jsonl,
+                        call-sound.webm, my-mic.webm (for Claude and tools)
+```
+
+Choose another folder in Otter's **Settings → Meeting notes → Save meetings
+in**; new meetings go there, and earlier ones stay where they were. **Open
+folder** is there and in the popup. All your AI apps use the same folder
+(it's kept in `~/.otterbridge/settings.json`; `OTTERBRIDGE_MEETINGS_DIR`
+changes the default). If no AI app is running, the pieces wait in Chrome
+until one is.
+
+**Cleanup.** Meetings under a minute where nobody spoke are deleted on their
+own. Sound files go after 30 days (`OTTERBRIDGE_MEETING_AUDIO_DAYS`, `0`
+keeps them). Transcripts, summaries and pictures stay, unless you set
+**Delete whole meetings after** (30 days, 90 days or a year) in the settings.
+Otter only ever deletes meeting folders it created, never anything else in
+that folder.
+
+**Limits.** Meet's page has no stable ids, so the caption reader relies on its
+icon names and layout. When Google changes them, captions stop and
+`meeting_notes(action="status")` warns you, while sound and pictures carry on.
+Captions need a language Meet supports. Chat is saved only while Meet's chat
+panel is open. Screen pictures are of the Meet tab: another person's shared
+screen is in them, but **your own** isn't (while you present, Meet shows only
+a "you're screen sharing" notice in its tab). Recording other people may need their consent where you are:
+the chat note is on by default for that reason. A site rule that **blocks**
+meet.google.com turns meeting notes off.
 </details>
 
 <details>
@@ -372,8 +447,8 @@ window again and carries on in its current tab.
 it if its window closes with the group still in it. So the group is only there
 while the agent works — it dissolves 30 s after the agent's last action — and
 closing an idle agent window yourself leaves nothing behind. Agent windows also
-close themselves 5 minutes after their session ends (Options → *Close agent
-windows…*), and **Close agent windows** in the popup closes them all at once.
+close themselves 5 minutes after their session ends (Settings → General), and
+**Close agent windows now** there closes them all at once.
 
 **Several Chrome profiles** (e.g. work and personal Google accounts): install
 the extension in each profile you want the AI to reach. Each profile tells the
@@ -420,14 +495,19 @@ registry's client exits, another server takes `8765` over.
 <details>
 <summary><b>Cursor &amp; input settings</b></summary>
 
-The extension has a settings UI — the toolbar **popup** (preset switch, cursor
-toggle, **Fast mode** and **Full Auto**) and a full **options page** (right-click
-the icon → Options). **Fast mode** drops the cursor glide and typing delays —
-still real, trusted input events, just without the waiting (script replays are
-always fast).
-Tune move speed, curvature, easing, typing speed, scroll, idle drift, cursor
-size/colors/glow, and visibility — with **presets** (Natural / Fast / Instant)
-and a live preview. Settings sync via `chrome.storage.sync` and apply live.
+The toolbar **popup** shows one card for the tab you're on (a Meet call, a
+recording, a website and its site rule), the two switches you change often,
+**Full Auto** and **Speed**, and rows for saved flows, meetings and this
+browser. **Settings** (the popup's link, or right-click the icon → Options)
+has four sections: General, Safety, Meeting notes, and Cursor & typing.
+
+**Speed** is one choice: **Watch** (animated, at a human pace), **Fast**
+(animated, quicker) or **Instant** (no cursor glide or typing delay, still
+real, trusted input; script replays are always instant). Under Cursor & typing
+→ **Fine-tune**: move speed, curvature, easing, typing speed, scroll, idle
+drift, cursor size, colours, glow and visibility, with a live preview; a
+change there shows Speed as *Custom*. Settings sync via `chrome.storage.sync`
+and apply live.
 </details>
 
 ## Safety & security
@@ -439,9 +519,9 @@ binds to **localhost only** — nothing is exposed to the network.
 <details>
 <summary><b>Site rules: block, read-only, always ask</b></summary>
 
-Decide per website what AI agents may do there. In the Otter popup, the row
-under the header shows the site of the tab you're on with
-**Normal · Ask · Read · Block**; the full list is in Options → *Site rules*.
+Decide per website what AI agents may do there. In the Otter popup, the card
+for the tab you're on has **AI on this site** (Normal · Ask · Read only ·
+Block); the full list is in Settings → Safety → *Site rules*.
 
 | Mode | AI agents may | Good for |
 |---|---|---|
@@ -465,7 +545,7 @@ under the header shows the site of the tab you're on with
   redirected into one is sent back to a blank page. A link an agent's page
   follows by itself can still *load* a blocked site, but nothing can be read
   or done there.
-- **Only you can change rules** — in the popup or Options. No AI tool can, just
+- **Only you can change rules** — in the popup or Settings. No AI tool can, just
   like Full Auto. They sync with your other Otter settings.
 </details>
 
@@ -511,12 +591,13 @@ under the header shows the site of the tab you're on with
     client can't show an elicitation prompt. (The `.mcpb` exposes both as
     checkboxes in Claude Desktop's settings.)
 - **`evaluate_js` is doubly gated:** disabled unless you switch it on in the
-  extension's options page (Advanced), and even then every call goes through
+  extension's Settings → Safety, and even then every call goes through
   the same human-approval elicitation as destructive clicks.
 - **Pairing (opt-in):** without it, the extension trusts whatever answers on
   `localhost:8765–8774` — another program on your computer that grabs those
   ports gets your profile name and Google email and can drive your browser
-  without approval prompts. Switch on *Require pairing* in the popup and the
+  without approval prompts. Switch on *Require pairing* in the popup (click the
+  status at the top) and the
   extension and every OtterBridge server must prove they share a pairing code
   (in `~/.otterbridge/pairing.json`), in both directions, before anything else
   is exchanged; the HTTP endpoint then needs it as a bearer token. This keeps
@@ -702,6 +783,9 @@ setup scripts (`bootstrap` + `start`) and docs. It's single-tab only. See
 - [x] Rookie-friendly releases — prebuilt `.mcpb` + extension zip on every release
 - [x] Optional pairing + extension-side check of approvals
 - [x] Web-app performance tools — page-load audit, interaction recording, throttling, CSS coverage
+- [x] Meeting notes in Google Meet — captions with names, sound, screen pictures (`meeting_notes`, `meetings`)
+- [ ] Meeting notes, phase 2 — speech-to-text on your PC (Whisper) for calls without usable captions
+- [ ] Meeting notes, phase 3 — a "secretary" profile that attends a call for you
 - [ ] Chrome Web Store (unlisted) — extension installs from a link, no Developer mode
 - [ ] Detection refinements — brief-attach debugger, extra behavioral jitter, cursor overshoot
 - [ ] Standalone example agent client (LangGraph/Ollama) — any MCP client can already attach

@@ -2,237 +2,60 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <title>Otter</title>
+  <link rel="stylesheet" href="ui.css" />
   <style>
-    :root {
-      --accent: #F24E07; --accent-ink: #fff;
-      --bg: #fff; --panel: #f4f5f7; --border: #e1e4e8; --text: #1b1f24; --muted: #5f6873;
-      --ok: #188038; --warn: #a15c00; --danger: #c5221f; --idle: #9aa0a6;
-      --ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
-    }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #16191d; --panel: #1f242a; --border: #2e353d; --text: #e8eaed; --muted: #a3acb6;
-        --ok: #81c995; --warn: #fdd663; --danger: #f28b82; --idle: #6b737c;
-      }
-    }
-    * { box-sizing: border-box; }
-    ::selection { background: var(--accent); color: var(--accent-ink); }
-    body {
-      width: 280px; margin: 0; padding: 14px 16px 16px;
-      font: 13px/1.4 system-ui, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg); color: var(--text); caret-color: var(--accent);
-    }
-    button, input { font: inherit; color: inherit; }
-    :focus-visible { outline: none; box-shadow: var(--ring); }
-    [hidden] { display: none !important; }
-    /* No animation until the first render, so switches don't slide on open. */
-    body:not(.ready) * { transition: none !important; }
-
-    /* Header */
-    .head { display: flex; align-items: center; gap: 8px; }
-    .logo { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; }
-    .head b { font-size: 14px; font-weight: 650; }
-    .status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--idle); flex: none; }
-    .status[data-tone="ok"] .dot { background: var(--ok); }
-    .status[data-tone="warn"] .dot { background: var(--warn); }
-    .status[data-tone="danger"] .dot { background: var(--danger); }
-    .status[data-tone="danger"] { color: var(--danger); }
-
-    section { padding: 14px 0; border-top: 1px solid var(--border); }
-    .head + section { margin-top: 12px; }
-    section:last-of-type { padding-bottom: 0; }
-
-    /* Rows: label left, control right */
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
-    .row + .row { margin-top: 6px; }
-    .row-label { font-weight: 550; }
-    .sub { margin-top: 2px; font-size: 12px; color: var(--muted); }
-    .sub.warn { color: var(--warn); }
-    .sub.danger { color: var(--danger); }
-    .sub.ok { color: var(--ok); }
-    .on-note { font-size: 12px; color: var(--accent); font-weight: 550; margin-left: 6px; }
-
-    /* Switch */
-    .switch { position: relative; width: 36px; height: 20px; flex: none; }
-    .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
-    .track { position: absolute; inset: 0; border-radius: 999px; background: var(--border); transition: background .18s ease-out; pointer-events: none; }
-    .track::before { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .18s cubic-bezier(.2, .8, .2, 1); }
-    .switch input:checked + .track { background: var(--accent); }
-    .switch input:checked + .track::before { transform: translateX(16px); }
-    .switch input:focus-visible + .track { box-shadow: var(--ring); }
-
-    /* Pairing code */
-    .pair-row { display: flex; gap: 6px; margin-top: 10px; }
-    .field {
-      width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px;
-      background: var(--panel); transition: border-color .15s ease-out;
-    }
-    .field:hover { border-color: var(--muted); }
-    .field:focus-visible { border-color: var(--accent); box-shadow: none; }
-    .field::placeholder { color: var(--muted); opacity: .8; }
-    .code { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; letter-spacing: .02em; }
-    .btn {
-      padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel);
-      font-weight: 600; cursor: pointer; transition: border-color .15s ease-out, background .15s ease-out;
-    }
-    .btn:hover { border-color: var(--muted); }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-    .btn.primary:hover { filter: brightness(1.06); }
-    .btn:disabled { opacity: .55; cursor: default; }
-    .link { padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 3px; }
-    .link:hover { color: var(--text); }
-    .links { display: flex; gap: 14px; margin-top: 4px; }
-    .reveal { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
-    .reveal code {
-      flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--border); border-radius: 8px;
-      background: var(--panel); font: 12px/1.3 ui-monospace, Consolas, monospace; letter-spacing: .02em;
-      user-select: all; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-
-    /* Profile + speed */
-    .stack-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
-    .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 2px; border-radius: 9px; background: var(--panel); border: 1px solid var(--border); }
-    .seg button { padding: 5px 0; border: 0; border-radius: 7px; background: none; font-weight: 600; font-size: 12px; color: var(--muted); cursor: pointer; transition: background .15s ease-out, color .15s ease-out; }
-    .seg button:hover { color: var(--text); }
-    .seg button[aria-pressed="true"] { background: var(--bg); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
-    .speed-head { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 5px; }
-    .speed-head .stack-label { margin: 0; }
-    .custom-tag { font-size: 12px; color: var(--accent); font-weight: 550; }
-
-    /* This site: what AI agents may do here */
-    .site { margin-top: 12px; }
-    .site + section { margin-top: 12px; }
-    .site-host { display: block; margin-bottom: 5px; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .seg.seg4 { grid-template-columns: repeat(4, 1fr); }
-    .seg button[data-mode="block"][aria-pressed="true"] { color: var(--danger); }
-
-    /* Flows */
-    .rec-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); margin-right: 6px; vertical-align: 1px; }
-    .save-row { display: flex; gap: 6px; margin-top: 8px; }
-    .save-row .btn { flex: 1; }
-    .flow-list { list-style: none; margin: 8px 0 0; padding: 0; }
-    .flow-list:empty { display: none; }
-    .flow-list li { display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: 12px; }
-    .flow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-    .flow-steps { color: var(--muted); white-space: nowrap; }
-    .flow-del { padding: 2px 5px; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
-    .flow-del:hover { color: var(--danger); }
-
-    /* Footer */
-    .actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
-    .actions .btn { font-size: 12px; padding: 7px 12px; white-space: nowrap; }
-    .msg { min-height: 0; margin-top: 8px; font-size: 12px; color: var(--muted); }
-    .msg:empty { display: none; }
+    /* The popup: one card for the tab you're on, the switches you change
+       often, everything else one tap away (screens push inside the popup). */
+    /* No visible scrollbar: the popup still scrolls (wheel, trackpad, keys). */
+    html, body { scrollbar-width: none; }
+    html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
+    body { width: 360px; min-height: 200px; max-height: 600px; overflow-y: auto; padding: 14px 14px 18px; }
+    .head { display: flex; align-items: center; gap: 9px; padding: 2px 2px 12px; }
+    .head img { width: 28px; height: 28px; border-radius: 8px; }
+    .head b { font-size: 17px; color: var(--ink); font-weight: 800; letter-spacing: -.01em; }
+    .status { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; font-size: 14px; font-weight: 700; color: var(--muted); padding: 6px 8px; border-radius: 999px; }
+    .status:hover { background: var(--s2); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+    .status[data-tone="ok"] .dot { background: var(--good); }
+    .status[data-tone="warn"] { color: var(--warn); } .status[data-tone="warn"] .dot { background: var(--warn); }
+    .status[data-tone="bad"] { color: var(--bad); } .status[data-tone="bad"] .dot { background: var(--bad); }
+    .attn { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; background: var(--bad-soft); color: var(--ink); border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; }
+    .attn .t { flex: 1; } .attn b { display: block; font-size: 15px; } .attn span { font-size: 13px; color: var(--muted); }
+    .card { background: var(--hero); border-radius: 22px; padding: 16px; box-shadow: var(--shadow); margin-bottom: 14px; }
+    .kicker { font-size: 13px; color: var(--muted); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .card h2 { font-size: 22px; line-height: 1.15; margin: 2px 0 4px; overflow-wrap: anywhere; }
+    .big { font-size: 42px; font-weight: 800; color: var(--ink); letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; margin-top: 10px; }
+    .line { font-size: 14px; color: var(--muted); margin-top: 6px; }
+    .note { font-size: 13px; margin-top: 8px; }
+    .card .btn-main { margin-top: 12px; }
+    .card > .btn { width: 100%; margin-top: 12px; }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .pair .btn { width: 100%; }
+    .inline { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .inline .t { flex: 1; } .inline b { display: block; font-size: 15px; color: var(--ink); }
+    .quote { font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+    .row { min-height: 56px; padding-top: 9px; padding-bottom: 9px; }
+    .site-row { padding: 10px 0; min-height: 0; margin-top: 4px; }
+    .site-row + .btn { margin-top: 8px; }
+    .group { margin-bottom: 14px; }
+    .foot { display: flex; justify-content: center; padding: 4px 0 6px; }
+    .foot .link { padding: 8px 14px; border-radius: 999px; }
+    .foot .link:hover { background: var(--s2); text-decoration: none; }
+    .back { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--blue); font-weight: 700; font-size: 15px; padding: 4px 2px 10px; }
+    .ptitle { font-size: 28px; line-height: 1.1; margin: 0 2px 12px; overflow-wrap: anywhere; }
+    .hint { font-size: 13px; color: var(--muted); margin: 8px 4px 14px; }
+    .stack { display: grid; gap: 10px; margin-bottom: 14px; }
+    .reveal { display: flex; gap: 8px; align-items: center; }
+    .reveal code { flex: 1; padding: 11px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line2); user-select: all; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+    .empty { text-align: center; padding: 22px 16px; }
+    .empty b { display: block; color: var(--ink); font-size: 17px; }
+    .empty span { font-size: 14px; color: var(--muted); }
   </style>
 </head>
 <body>
-  <div class="head">
-    <img class="logo" src="icons/icon128.png" alt="" />
-    <b>OtterBridge</b>
-    <span class="status" id="status" role="status" data-tone="idle"><span class="dot"></span><span id="statusText">—</span></span>
-  </div>
-
-  <div class="site" id="siteRow" hidden>
-    <span class="site-host" id="siteHost"></span>
-    <div class="seg seg4" role="group" aria-label="What AI agents may do on this site" id="siteModes">
-      <button data-mode="" aria-pressed="false" title="No rule: as usual">Normal</button>
-      <button data-mode="ask" aria-pressed="false" title="Every action needs your OK, even in Full Auto">Ask</button>
-      <button data-mode="read" aria-pressed="false" title="Agents can look, not touch">Read</button>
-      <button data-mode="block" aria-pressed="false" title="Agents can't open or read this site">Block</button>
-    </div>
-    <div class="sub" id="siteHint" hidden></div>
-  </div>
-
-  <section aria-label="Security">
-    <div class="row">
-      <div>
-        <div class="row-label" id="reqLabel">Require pairing</div>
-        <div class="sub" id="reqSub">Switch on for extra security</div>
-      </div>
-      <label class="switch"><input type="checkbox" id="requirePairing" aria-labelledby="reqLabel" aria-describedby="reqSub" /><span class="track"></span></label>
-    </div>
-    <div id="pairForm" hidden>
-      <div class="pair-row">
-        <input id="pairCode" class="field code" type="text" maxlength="40" autocomplete="off" spellcheck="false"
-               placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" aria-label="Pairing code" aria-describedby="pairHint" />
-        <button class="btn primary" id="pairBtn">Pair</button>
-      </div>
-    </div>
-    <div class="sub" id="pairHint" aria-live="polite"></div>
-    <div class="links" id="pairLinks" hidden>
-      <button class="link" id="showCode" aria-expanded="false" aria-controls="codeReveal">Show code</button>
-      <button class="link" id="pairChange">Change code</button>
-    </div>
-    <div class="reveal" id="codeReveal" hidden>
-      <code id="codeText" aria-label="Pairing code"></code>
-      <button class="btn" id="copyCode">Copy</button>
-    </div>
-  </section>
-
-  <section aria-label="This browser">
-    <label class="stack-label" for="profileName">Profile name</label>
-    <input id="profileName" class="field" type="text" maxlength="40" placeholder="e.g. Work" aria-describedby="profileEmail" />
-    <div class="sub" id="profileEmail"></div>
-
-    <div class="speed-head">
-      <span class="stack-label" id="speedLabel">Speed</span>
-      <span class="custom-tag" id="customTag" hidden>Custom</span>
-    </div>
-    <div class="seg" role="group" aria-labelledby="speedLabel" id="presets">
-      <button data-preset="natural" aria-pressed="false">Natural</button>
-      <button data-preset="fast" aria-pressed="false">Fast</button>
-      <button data-preset="instant" aria-pressed="false">Instant</button>
-    </div>
-  </section>
-
-  <section aria-label="Flows">
-    <div class="row" id="recIdle">
-      <span class="row-label" id="flowsLabel"
-            title="Records your clicks, typing, dropdown choices and Enter / Tab / Escape in this tab, so Claude can replay them. Not recorded: scrolling, hovering, drag and drop, file uploads, JavaScript dialogs. Passwords and codes are never kept.">Flows</span>
-      <span id="recStartWrap"><button class="btn" id="recStart">Record this tab</button></span>
-    </div>
-    <div class="row" id="recLive" hidden>
-      <span class="row-label" role="status"><span class="rec-dot"></span><span id="recText">Recording</span></span>
-      <button class="btn" id="recStop">Stop</button>
-    </div>
-    <div id="recSave" hidden>
-      <label class="stack-label" for="recName">Name this flow</label>
-      <input id="recName" class="field" type="text" maxlength="60" spellcheck="false" />
-      <div class="save-row">
-        <button class="btn primary" id="recSaveBtn">Save</button>
-        <button class="btn" id="recDiscard">Discard</button>
-      </div>
-    </div>
-    <div class="sub" id="recWhere" hidden></div>
-    <ul class="flow-list" id="flowList" aria-label="Saved flows"></ul>
-    <div class="sub" id="flowMore" hidden></div>
-    <div class="sub" id="flowHint" hidden>Ask Claude to run a flow by name.</div>
-  </section>
-
-  <section aria-label="Behaviour">
-    <div class="row">
-      <span class="row-label" id="cursorLabel">Show cursor</span>
-      <label class="switch"><input type="checkbox" id="cursorEnabled" aria-labelledby="cursorLabel" /><span class="track"></span></label>
-    </div>
-    <div class="row" title="No cursor glide or typing delays — still real input.">
-      <span class="row-label" id="fastLabel">Fast mode</span>
-      <label class="switch"><input type="checkbox" id="fastMode" aria-labelledby="fastLabel" /><span class="track"></span></label>
-    </div>
-    <div class="row" title="Skip approval prompts for destructive actions.">
-      <span><span class="row-label" id="autoLabel">Full Auto</span><span class="on-note" id="autoNote" hidden>No prompts</span></span>
-      <label class="switch"><input type="checkbox" id="fullAuto" aria-labelledby="autoLabel" /><span class="track"></span></label>
-    </div>
-  </section>
-
-  <section aria-label="Actions">
-    <div class="actions">
-      <button class="btn" id="cleanup" title="Ungroups and closes every agent window, so Chrome doesn't keep their tab groups on the bookmarks bar.">Close agent windows</button>
-      <button class="btn" id="adv">Settings</button>
-    </div>
-    <div class="msg" id="cleanupMsg" aria-live="polite"></div>
-  </section>
-
+  <main id="app" aria-live="polite"></main>
+  <div class="toast" id="toast" role="status"><span id="toastText"></span><button id="toastUndo" hidden>Undo</button></div>
   <script src="config.js"></script>
   <script src="popup.js"></script>
 </body>

@@ -255,7 +255,7 @@ async function main() {
     const TYPED = ["read_page", "read_elements", "find_text", "wait_for", "read_console", "read_network", "get_network_body", "list_tabs", "get_user_tab", "list_profiles", "run_script", "run_flow"];
     ok("the typed tools declare an outputSchema", TYPED.every((n) => tools.find((t) => t.name === n)?.outputSchema?.type === "object"), J(TYPED.filter((n) => !tools.find((t) => t.name === n)?.outputSchema)));
     ok("...and prose tools don't", ["page_snapshot", "screenshot", "fill_element", "type_text", "scroll", "drag"].every((n) => !tools.find((t) => t.name === n)?.outputSchema));
-    ok("tools/list is still 44 tools", tools.length === 44, String(tools.length));
+    ok("tools/list is still 46 tools", tools.length === 46, String(tools.length));
 
     // structured == the text's JSON, for the tools whose text is an object
     for (const [name, args] of [

@@ -20,7 +20,7 @@
  * Part of the Otter browser-agent project. Author: wen-da-ng (OtterBridge).
  */
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { appendFile, mkdir, open, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,7 +117,7 @@ async function audit(
   }
 }
 
-const SERVER_VERSION = "0.13.0";
+const SERVER_VERSION = "0.14.0";
 
 // ===== Pairing =====
 // The extension and every server share one secret, the pairing code, and prove
@@ -388,7 +388,11 @@ async function sessionNumber(agentId: string): Promise<number | undefined> {
 // extension can tidy away the windows of sessions that ended — even ones it
 // lost track of across an extension reload or a Chrome restart.
 const liveAgents = new Set<string>(); // agent ids of open MCP sessions
-const pingFrame = () => JSON.stringify({ type: "ping", agents: [...liveAgents] });
+// The AI apps behind those sessions ("Claude Code", "Claude Desktop"): the
+// extension names the app in the meeting chat note ("…notes with Claude Code").
+const liveClients = new Map<string, string>(); // agent id -> app name
+const pingFrame = () =>
+  JSON.stringify({ type: "ping", agents: [...liveAgents], clients: [...new Set(liveClients.values())] });
 setInterval(() => {
   for (const ws of extSockets) {
     if (ws.readyState === WebSocket.OPEN) ws.send(pingFrame());
@@ -633,6 +637,10 @@ function refuseOpen(): void {
 function attachExtension(ws: WebSocket, paired = true): void {
   extSockets.add(ws);
   ws.send(pingFrame()); // the live sessions, right away
+  // What this server can do beyond commands: the extension sends meeting
+  // notes only to servers that say so (an older server would leave them
+  // unanswered).
+  ws.send(JSON.stringify({ type: "features", meetings: 1 }));
   void pairingRequired().then((required) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "pairing_state", required }));
   });
@@ -658,6 +666,15 @@ function attachExtension(ws: WebSocket, paired = true): void {
     // the code. (One let in without pairing can't change the setting.)
     if (data.type === "pairing_off" || data.type === "require_pairing") {
       if (paired) void setPairingRequired(data.type === "require_pairing");
+      return;
+    }
+    // A piece of meeting notes to write (see "Meeting notes: the files").
+    if (data.type === "meeting") {
+      onMeetingMessage(ws, data as unknown as MeetingMsg);
+      return;
+    }
+    if (data.type === "meeting_ctl") {
+      onMeetingControl(ws, data as unknown as MeetingMsg);
       return;
     }
     if (data.type === "hello" && data.profile && typeof data.profile.id === "string") {
@@ -1164,6 +1181,523 @@ const withFailures =
     return res;
   };
 
+// ===== Meeting notes: the files =====
+// The Otter extension records a Google Meet call the user chose (see
+// "Meeting notes" in extension/background.js) and sends it here piece by
+// piece as {type:"meeting", n, op, id, ...} messages; each is written, then
+// acknowledged with {type:"meeting_ack", n, ok, fatal?, error?}. A
+// non-fatal failure is retried by the extension; a fatal one (bad data, a
+// meeting that was deleted) is dropped. Every server writes to the same
+// folders, so a meeting can carry on through whichever server is connected.
+//
+// Where: a folder the user can find — Documents\OtterBridge Meetings by
+// default, or the one they chose in Otter's settings (meetingSettings) — with
+// one folder per meeting named for people:
+//   2026-12-09 00.42 Launch sync\
+//     transcript.txt     "[00:00:19] Name: words", written as the call runs
+//     summary.md         the AI's summary, once it saved one (save_summary)
+//     screens\NNNN-hh-mm-ss.webp   a picture per screen change
+//     data\meeting.json  title, times, speakers, counts, warnings, chat note
+//     data\captions.jsonl / chat.jsonl   { t (ms from the start), who, text }
+//     data\call-sound.webm, my-mic.webm  the call and the user's mic (Opus)
+//     data\.state.json   the last piece number written per stream
+// The meeting's id (date-time-code) finds its folder through
+// ~/.otterbridge/meetings-index.json, so moving the default folder later
+// leaves earlier meetings where they are.
+//
+// Only data from an attached (paired or user-admitted) extension is accepted;
+// the id is checked against a strict pattern, file names are fixed, folder
+// names are cleaned, and every piece has a size cap. Cleanup deletes only
+// folders listed in the index whose data\meeting.json carries that id. The
+// meeting's words never reach the audit log.
+// Must match ID_RE in extension/meet-core.js.
+const MEETING_ID_RE = /^\d{4}-\d{2}-\d{2}-\d{6}-[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
+const AUDIO_FILES: Record<string, string> = { call: "call-sound.webm", mic: "my-mic.webm" };
+const LINE_FILES: Record<string, string> = { captions: "captions.jsonl", chat: "chat.jsonl" };
+const MEETING_INDEX = join(OB_HOME, "meetings-index.json");
+const SETTINGS_FILE = join(OB_HOME, "settings.json");
+// Sound files are deleted this many days after the meeting (0 = keep);
+// the transcript, chat and pictures are kept.
+const MEETING_AUDIO_DAYS = Number(process.env.OTTERBRIDGE_MEETING_AUDIO_DAYS ?? 30);
+// A meeting this short in which nobody said anything is a false start: deleted.
+const EMPTY_MEETING_MS = 60000;
+
+class MeetingDataError extends Error {}
+type MeetingMsg = {
+  n?: number; op?: string; id?: string; stream?: string; file?: string; seq?: number; t?: number;
+  data?: unknown; lines?: unknown; meta?: unknown; folder?: unknown; maxAgeDays?: unknown;
+};
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const clockOf = (ms: number) => {
+  const s = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`;
+};
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+const strList = (v: unknown, n: number, max: number) =>
+  Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, n).map((x: string) => x.slice(0, max)) : undefined;
+
+function b64Data(v: unknown, maxBytes: number): Buffer {
+  if (typeof v !== "string" || v.length > Math.ceil(maxBytes / 3) * 4 + 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(v)) {
+    throw new MeetingDataError("bad or too large data");
+  }
+  return Buffer.from(v, "base64");
+}
+
+async function readJson(file: string): Promise<Record<string, any> | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf-8"));
+  } catch {
+    return null;
+  }
+}
+async function writeJsonAtomic(file: string, o: unknown): Promise<void> {
+  const tmp = `${file}.${randomBytes(4).toString("hex")}.tmp`;
+  await writeFile(tmp, JSON.stringify(o, null, 2) + "\n", { encoding: "utf-8", mode: 0o600 });
+  await rename(tmp, file);
+}
+
+// ----- Where meetings go -----
+// The user's Documents folder (OneDrive may have moved it on Windows).
+let documentsDir: Promise<string> | null = null;
+function documentsFolder(): Promise<string> {
+  documentsDir ??= (async () => {
+    if (process.platform === "win32") {
+      try {
+        const { execFile } = await import("node:child_process");
+        const out = await new Promise<string>((res, rej) =>
+          execFile(
+            "powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-Command", "[Environment]::GetFolderPath('MyDocuments')"],
+            { timeout: 8000, windowsHide: true },
+            (e, so) => (e ? rej(e) : res(String(so))),
+          ),
+        );
+        const p = out.trim();
+        if (p && isAbsolute(p)) return p;
+      } catch {
+        /* fall back */
+      }
+    }
+    return join(homedir(), "Documents");
+  })();
+  return documentsDir;
+}
+
+type MeetingSettings = { folder: string; defaultFolder: string; custom: boolean; maxAgeDays: number; audioDays: number };
+async function meetingSettings(): Promise<MeetingSettings> {
+  const s = (await readJson(SETTINGS_FILE)) ?? {};
+  const defaultFolder = process.env.OTTERBRIDGE_MEETINGS_DIR || join(await documentsFolder(), "OtterBridge Meetings");
+  const custom = typeof s.meetingsFolder === "string" && isAbsolute(s.meetingsFolder) ? s.meetingsFolder : "";
+  const age = Number(s.meetingsMaxAgeDays);
+  return {
+    folder: custom || defaultFolder,
+    defaultFolder,
+    custom: !!custom,
+    maxAgeDays: Number.isInteger(age) && age > 0 ? Math.min(age, 3650) : 0,
+    audioDays: MEETING_AUDIO_DAYS > 0 ? MEETING_AUDIO_DAYS : 0,
+  };
+}
+
+// The user's choice in Otter's settings (only a paired / admitted extension
+// sends it). folder "" = back to the default.
+async function setMeetingSettings(m: MeetingMsg): Promise<MeetingSettings> {
+  const s = (await readJson(SETTINGS_FILE)) ?? {};
+  if (m.folder !== undefined) {
+    const f = typeof m.folder === "string" ? m.folder.trim().replace(/^"(.*)"$/, "$1") : "";
+    if (!f) delete s.meetingsFolder;
+    else {
+      if (f.length > 260 || !isAbsolute(f)) throw new MeetingDataError("Give a full folder path, like C:\\Users\\you\\Documents\\Meetings.");
+      if (dirname(f) === f) throw new MeetingDataError("Choose a folder, not a whole drive.");
+      try {
+        await mkdir(f, { recursive: true });
+      } catch (e) {
+        throw new MeetingDataError(`Couldn't use that folder: ${(e as Error).message}`);
+      }
+      s.meetingsFolder = f;
+    }
+  }
+  if (m.maxAgeDays !== undefined) {
+    const d = Number(m.maxAgeDays);
+    if (!Number.isInteger(d) || d < 0 || d > 3650) throw new MeetingDataError("Days must be a whole number from 0 to 3650.");
+    if (d) s.meetingsMaxAgeDays = d;
+    else delete s.meetingsMaxAgeDays;
+  }
+  await mkdir(OB_HOME, { recursive: true, mode: 0o700 });
+  await writeJsonAtomic(SETTINGS_FILE, s);
+  lastPurge = 0; // a new age limit applies now
+  return meetingSettings();
+}
+
+// ----- The index: meeting id -> its folder -----
+let indexCache: Record<string, string> | null = null;
+async function readIndex(fresh = false): Promise<Record<string, string>> {
+  if (!indexCache || fresh) {
+    const raw = (await readJson(MEETING_INDEX)) ?? {};
+    indexCache = Object.fromEntries(
+      Object.entries(raw).filter(([k, v]) => MEETING_ID_RE.test(k) && typeof v === "string" && isAbsolute(v)),
+    ) as Record<string, string>;
+  }
+  return indexCache;
+}
+async function setIndex(id: string, dir: string | null): Promise<void> {
+  const idx = { ...(await readIndex(true)) };
+  if (dir) idx[id] = dir;
+  else delete idx[id];
+  await mkdir(OB_HOME, { recursive: true, mode: 0o700 });
+  await writeJsonAtomic(MEETING_INDEX, idx);
+  indexCache = idx;
+}
+// A meeting's folder, or null (not known, or deleted).
+async function meetingDir(id: string): Promise<string | null> {
+  let dir = (await readIndex())[id];
+  if (!dir) dir = (await readIndex(true))[id]; // another server may have started it
+  return dir ?? null;
+}
+
+// "2026-12-09 00.42 Launch sync": the start (local, from the id) and the
+// title, made safe as a folder name on every system.
+function meetingFolderName(id: string, title: string): string {
+  const [y, mo, d, hms] = id.split("-");
+  const clean = title
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[. ]+$/, "")
+    .slice(0, 60);
+  return `${y}-${mo}-${d} ${hms.slice(0, 2)}.${hms.slice(2, 4)}${clean ? ` ${clean}` : ""}`;
+}
+
+async function readMeetingJson(dir: string): Promise<Record<string, any> | null> {
+  return readJson(join(dir, "data", "meeting.json"));
+}
+
+// meeting.json fields the extension may set (anything else is ignored).
+function cleanMeetingMeta(m: unknown): Record<string, unknown> {
+  const o = (m && typeof m === "object" ? m : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, max] of [["title", 120], ["code", 20], ["startedAt", 40], ["endedAt", 40], ["endReason", 200], ["profile", 60], ["startedBy", 20]] as const) {
+    const v = str(o[k], max);
+    if (v !== undefined) out[k] = v;
+  }
+  for (const k of ["screens", "mic"] as const) if (typeof o[k] === "boolean") out[k] = o[k];
+  if (typeof o.chatNote === "boolean") out.chatNote = o.chatNote;
+  else if (o.chatNote && typeof o.chatNote === "object") {
+    const c = o.chatNote as Record<string, unknown>;
+    out.chatNote = {
+      posted: c.posted === true,
+      ...(typeof c.text === "string" ? { text: c.text.slice(0, 500) } : {}),
+      ...(typeof c.error === "string" ? { error: c.error.slice(0, 300) } : {}),
+    };
+  }
+  const speakers = strList(o.speakers, 200, 80);
+  if (speakers) out.speakers = speakers;
+  const warnings = strList(o.warnings, 50, 400);
+  if (warnings) out.warnings = warnings;
+  if (o.counts && typeof o.counts === "object") {
+    const c = o.counts as Record<string, unknown>;
+    out.counts = Object.fromEntries(["lines", "chat", "screens"].filter((k) => Number.isFinite(c[k])).map((k) => [k, Number(c[k])]));
+  }
+  return out;
+}
+
+// The last piece number written per stream (shared by every server through
+// the file; this process caches it).
+const meetingSeqs = new Map<string, Record<string, number>>();
+async function seqState(id: string, dir: string): Promise<Record<string, number>> {
+  let st = meetingSeqs.get(id);
+  if (!st) {
+    st = ((await readJson(join(dir, "data", ".state.json"))) ?? {}) as Record<string, number>;
+    meetingSeqs.set(id, st);
+  }
+  return st;
+}
+// A piece numbered `seq` of `stream`: false if it was written already.
+async function claimSeq(id: string, dir: string, stream: string, seq: unknown): Promise<boolean> {
+  if (seq === undefined) return true;
+  if (!Number.isInteger(seq) || (seq as number) < 1) throw new MeetingDataError("bad piece number");
+  const st = await seqState(id, dir);
+  return (seq as number) > (st[stream] ?? 0);
+}
+async function markSeq(id: string, dir: string, stream: string, seq: unknown): Promise<void> {
+  if (seq === undefined) return;
+  const st = await seqState(id, dir);
+  st[stream] = seq as number;
+  await writeFile(join(dir, "data", ".state.json"), JSON.stringify(st), "utf-8");
+}
+
+const transcriptHead = (title: string, startedAt: unknown) => {
+  const d = new Date(String(startedAt ?? ""));
+  return `${title}\n${Number.isNaN(d.getTime()) ? "" : d.toLocaleString()}\n"You" is the person who took these notes.\n\n`;
+};
+
+async function createMeetingFolder(id: string, meta: Record<string, unknown>): Promise<string> {
+  const { folder } = await meetingSettings();
+  const code = id.slice(18);
+  const title = String(meta.title ?? "").toLowerCase() === code ? "" : String(meta.title ?? "");
+  const base = meetingFolderName(id, title || code);
+  let dir = join(folder, base);
+  for (let k = 2; ; k++) {
+    try {
+      await stat(dir);
+      dir = join(folder, `${base} (${k})`); // taken (a meeting in the same minute)
+    } catch {
+      break;
+    }
+  }
+  await mkdir(join(dir, "data"), { recursive: true });
+  await mkdir(join(dir, "screens"), { recursive: true });
+  await setIndex(id, dir);
+  return dir;
+}
+
+async function writeMeetingItem(m: MeetingMsg): Promise<void> {
+  const id = String(m.id ?? "");
+  if (!MEETING_ID_RE.test(id)) throw new MeetingDataError("bad meeting id");
+  let dir = await meetingDir(id);
+  if (m.op === "begin") {
+    const meta = cleanMeetingMeta(m.meta);
+    const fresh = !dir;
+    if (!dir) dir = await createMeetingFolder(id, meta);
+    const cur = await readMeetingJson(dir);
+    await writeJsonAtomic(join(dir, "data", "meeting.json"), { v: 1, id, ...(cur ?? {}), ...meta });
+    if (fresh) {
+      await writeFile(join(dir, "transcript.txt"), transcriptHead(String(meta.title ?? id.slice(18)), meta.startedAt), "utf-8");
+      await audit("meeting", undefined, `notes started: ${id}`);
+      void purgeMeetings();
+    }
+    return;
+  }
+  // A meeting deleted since (cleanup, or by the user): its late pieces go.
+  if (!dir) throw new MeetingDataError("this meeting's folder is gone");
+  await mkdir(join(dir, "data"), { recursive: true });
+  switch (m.op) {
+    case "meta": {
+      const meta = cleanMeetingMeta(m.meta);
+      await writeJsonAtomic(join(dir, "data", "meeting.json"), { ...((await readMeetingJson(dir)) ?? { v: 1, id }), ...meta });
+      if (meta.endedAt) await audit("meeting", undefined, `notes stopped: ${id}`);
+      return;
+    }
+    case "audio": {
+      const file = AUDIO_FILES[String(m.stream)];
+      if (!file) throw new MeetingDataError("unknown sound stream");
+      if (!(await claimSeq(id, dir, String(m.stream), m.seq))) return;
+      await appendFile(join(dir, "data", file), b64Data(m.data, 4 * 1024 * 1024));
+      await markSeq(id, dir, String(m.stream), m.seq);
+      return;
+    }
+    case "screen": {
+      const buf = b64Data(m.data, 6 * 1024 * 1024);
+      if (buf.subarray(0, 4).toString("latin1") !== "RIFF" || buf.subarray(8, 12).toString("latin1") !== "WEBP") {
+        throw new MeetingDataError("a screen picture must be WebP");
+      }
+      if (!Number.isInteger(m.seq) || (m.seq as number) < 1 || (m.seq as number) > 99999) throw new MeetingDataError("bad picture number");
+      const name = `${String(m.seq).padStart(4, "0")}-${clockOf(Number(m.t)).replace(/:/g, "-")}.webp`;
+      await mkdir(join(dir, "screens"), { recursive: true });
+      await writeFile(join(dir, "screens", name), buf);
+      return;
+    }
+    case "lines": {
+      const file = LINE_FILES[String(m.file)];
+      if (!file || !Array.isArray(m.lines) || m.lines.length > 500) throw new MeetingDataError("bad lines");
+      if (!(await claimSeq(id, dir, String(m.file), m.seq))) return;
+      const lines = (m.lines as Record<string, unknown>[])
+        .map((l) => ({
+          t: Math.max(0, Math.round(Number(l?.t) || 0)),
+          who: str(l?.who, 80) ?? "",
+          text: str(l?.text, 4000) ?? "",
+        }))
+        .filter((l) => l.text);
+      if (lines.length) {
+        await appendFile(join(dir, "data", file), lines.map((l) => JSON.stringify(l) + "\n").join(""), "utf-8");
+        const chat = m.file === "chat" ? "(chat) " : "";
+        await appendFile(
+          join(dir, "transcript.txt"),
+          lines.map((l) => `[${clockOf(l.t)}] ${chat}${l.who ? `${l.who}: ` : ""}${l.text}\n`).join(""),
+          "utf-8",
+        );
+      }
+      await markSeq(id, dir, String(m.file), m.seq);
+      return;
+    }
+    default:
+      throw new MeetingDataError("unknown meeting message");
+  }
+}
+
+// One meeting's pieces are written in the order they arrive.
+const meetingQueues = new Map<string, Promise<void>>();
+function onMeetingMessage(ws: WebSocket, m: MeetingMsg): void {
+  const key = String(m.id ?? "");
+  const run = (meetingQueues.get(key) ?? Promise.resolve()).then(() => writeMeetingItem(m));
+  const tail = run.then(() => {}, () => {});
+  meetingQueues.set(key, tail);
+  void run
+    .then(
+      () => ({ ok: true }),
+      (e: Error) => ({ ok: false, fatal: e instanceof MeetingDataError, error: e.message }),
+    )
+    .then((r) => {
+      if (meetingQueues.get(key) === tail) meetingQueues.delete(key);
+      if (!r.ok) log(`[meeting] couldn't write a piece of ${key || "(no id)"}: ${(r as { error: string }).error}`);
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "meeting_ack", n: m.n, ...r }));
+    });
+}
+
+// Open a folder in the file manager (Explorer / Finder / the desktop's).
+// OTTERBRIDGE_NO_OPEN=1 (tests) only says which.
+async function openFolder(dir: string): Promise<void> {
+  if (process.env.OTTERBRIDGE_NO_OPEN === "1") return;
+  const { spawn } = await import("node:child_process");
+  const cmd = process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+  spawn(cmd, [dir], { detached: true, stdio: "ignore", windowsHide: false }).on("error", () => {}).unref();
+}
+
+// Otter's settings page and popup: where meetings go, how long they're kept,
+// open a folder. {type:"meeting_ctl", n, op} -> {type:"meeting_ctl_ack", n, ok, result?, error?}
+function onMeetingControl(ws: WebSocket, m: MeetingMsg): void {
+  void (async () => {
+    if (m.op === "get") return meetingSettings();
+    if (m.op === "set") return setMeetingSettings(m);
+    if (m.op === "recent") {
+      // The popup's Meetings screen: the newest few, no words from them.
+      const list = await meetingList();
+      return {
+        meetings: await Promise.all(list.slice(0, 8).map(async ([id, dir]) => {
+          const s = await meetingSummary(id, dir);
+          return { id, title: s.title, started: s.started, minutes: s.minutes, summary: s.summary };
+        })),
+      };
+    }
+    if (m.op === "open") {
+      const id = String(m.id ?? "");
+      const dir = id && MEETING_ID_RE.test(id) ? await meetingDir(id) : null;
+      const target = dir ?? (await meetingSettings()).folder;
+      await mkdir(target, { recursive: true });
+      await openFolder(target);
+      return { opened: target };
+    }
+    throw new MeetingDataError("unknown request");
+  })()
+    .then(
+      (result) => ({ ok: true, result }),
+      (e: Error) => ({ ok: false, error: e.message }),
+    )
+    .then((r) => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "meeting_ctl_ack", n: m.n, ...r }));
+    });
+}
+
+// ----- Cleanup -----
+// False starts (under a minute, nothing said; looked at 2 minutes after they
+// ended, so no late piece is still on its way), sound older than the audio
+// limit, and whole meetings older than the user's age limit (off by
+// default). Only folders the index lists, holding that meeting's own
+// data\meeting.json, are ever deleted. At most once a minute, except when the
+// meetings tool asks (it shows what's kept).
+let lastPurge = 0;
+async function purgeMeetings(force = false): Promise<void> {
+  if (!force && Date.now() - lastPurge < 60000) return;
+  lastPurge = Date.now();
+  const { maxAgeDays, audioDays } = await meetingSettings();
+  const idx = await readIndex(true);
+  const now = Date.now();
+  for (const [id, dir] of Object.entries(idx)) {
+    const meta = await readMeetingJson(dir);
+    if (!meta) {
+      try {
+        await stat(dir);
+      } catch {
+        await setIndex(id, null); // the user deleted it
+      }
+      continue;
+    }
+    if (meta.id !== id) continue;
+    const started = Date.parse(String(meta.startedAt ?? ""));
+    const ended = Date.parse(String(meta.endedAt ?? ""));
+    if (!Number.isFinite(ended)) continue; // still running (or never stopped cleanly)
+    const said = (await readMeetingLines(dir, "captions.jsonl")).length + (await readMeetingLines(dir, "chat.jsonl")).length;
+    const falseStart = Number.isFinite(started) && ended - started < EMPTY_MEETING_MS && said === 0 && now - ended > 120000;
+    const tooOld = maxAgeDays > 0 && now - ended > maxAgeDays * 86400000;
+    if (falseStart || tooOld) {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      await setIndex(id, null);
+      log(`[meeting] deleted ${id} (${falseStart ? "under a minute, nothing said" : `older than ${maxAgeDays} days`})`);
+      continue;
+    }
+    if (audioDays > 0 && now - ended > audioDays * 86400000 && !meta.audioDeletedAt) {
+      for (const f of Object.values(AUDIO_FILES)) await rm(join(dir, "data", f), { force: true }).catch(() => {});
+      await writeJsonAtomic(join(dir, "data", "meeting.json"), { ...meta, audioDeletedAt: new Date().toISOString() }).catch(() => {});
+      log(`[meeting] deleted the sound files of ${id} (older than ${audioDays} days)`);
+    }
+  }
+}
+
+// ----- Reading meetings back (the meetings tool) -----
+type MeetingLine = { t: number; who: string; text: string };
+async function readMeetingLines(dir: string, file: string): Promise<MeetingLine[]> {
+  let raw = "";
+  try {
+    raw = await readFile(join(dir, "data", file), "utf-8");
+  } catch {
+    return [];
+  }
+  const out: MeetingLine[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const l = JSON.parse(line);
+      if (l && typeof l.text === "string") out.push({ t: Number(l.t) || 0, who: String(l.who ?? ""), text: l.text });
+    } catch {
+      /* a torn last line */
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+async function fileSize(p: string): Promise<number | null> {
+  try {
+    return (await stat(p)).size;
+  } catch {
+    return null;
+  }
+}
+
+// Saved meetings, newest first: [id, folder].
+async function meetingList(): Promise<[string, string][]> {
+  const out: [string, string][] = [];
+  for (const [id, dir] of Object.entries(await readIndex(true))) {
+    if ((await readMeetingJson(dir))?.id === id) out.push([id, dir]);
+  }
+  return out.sort((a, b) => b[0].localeCompare(a[0]));
+}
+
+async function meetingSummary(id: string, dir: string): Promise<Record<string, unknown>> {
+  const meta = (await readMeetingJson(dir)) ?? {};
+  const started = Date.parse(String(meta.startedAt ?? ""));
+  const ended = Date.parse(String(meta.endedAt ?? ""));
+  let screens = 0;
+  try {
+    screens = (await readdir(join(dir, "screens"))).filter((f) => f.endsWith(".webp")).length;
+  } catch {
+    /* none */
+  }
+  return {
+    id,
+    title: meta.title ?? meta.code ?? id,
+    started: meta.startedAt ?? null,
+    minutes: Number.isFinite(started) && Number.isFinite(ended) ? Math.round((ended - started) / 60000) : null,
+    finished: !!meta.endedAt,
+    speakers: meta.speakers ?? [],
+    transcript_lines: (await readMeetingLines(dir, "captions.jsonl")).length,
+    chat_messages: (await readMeetingLines(dir, "chat.jsonl")).length,
+    screen_pictures: screens,
+    sound: (await fileSize(join(dir, "data", AUDIO_FILES.call))) != null,
+    summary: (await fileSize(join(dir, "summary.md"))) != null,
+    folder: dir,
+  };
+}
+
 // ===== Measuring web apps: turning raw browser data into reports =====
 // The extension returns raw timings; the verdicts are made here, where they
 // are typed and testable. All numbers are lab data from one run on this
@@ -1461,7 +1995,9 @@ function buildServer(stdio = false): McpServer {
         "To repeat a flow already done once, replay it in one " +
         "call with run_script. To repeat something the user does by hand, " +
         "record it with record_flow (or the user can record in the Otter " +
-        "popup) and replay it with run_flow. Debug web apps with read_console, read_network, " +
+        "popup) and replay it with run_flow. To take notes in a Google Meet call the user is " +
+        "in, use meeting_notes (the user starts it with one click in Chrome), then read the " +
+        "transcript and screen pictures with meetings. Debug web apps with read_console, read_network, " +
         "get_network_body and evaluate_js; measure them with perf_audit (page " +
         "load), perf_record (an interaction), css_coverage and throttle.\n\n" +
         "In a script (e.g. Claude Code's Code Mode): explore first, then script " +
@@ -1529,6 +2065,8 @@ function buildServer(stdio = false): McpServer {
     record_flow: { title: "Record a browser flow" },
     flows: { title: "Saved browser flows" },
     run_flow: { title: "Run a saved flow", destructive: true, world: true },
+    meeting_notes: { title: "Meeting notes (Google Meet)" },
+    meetings: { title: "Saved meeting notes", idem: true }, // not ro: save_summary writes
   };
   // ----- Pairing prompt -----
   // An unpaired extension is waiting: show the human the code in an approval
@@ -1710,10 +2248,18 @@ function buildServer(stdio = false): McpServer {
   liveAgents.add(agentId);
   server.server.onclose = () => {
     liveAgents.delete(agentId);
+    liveClients.delete(agentId);
   };
   const clientName = () => {
     const n = server.server.getClientVersion()?.name;
     return n ? (CLIENT_NAMES[n] ?? n) : undefined;
+  };
+  // Once the app has said who it is, tell the extension right away.
+  server.server.oninitialized = () => {
+    const n = clientName();
+    if (!n) return;
+    liveClients.set(agentId, n.slice(0, 40));
+    for (const ws of extSockets) if (ws.readyState === WebSocket.OPEN) ws.send(pingFrame());
   };
   const sess: { currentTab: number | null; profile: string | null; eventIx: number } = {
     currentTab: null,
@@ -3254,6 +3800,196 @@ function buildServer(stdio = false): McpServer {
         },
       });
       return replayResult({ flow: name, ...res });
+    },
+  );
+
+  // ===== Meeting notes (Google Meet) =====
+  // The recording lives in the extension of the session's profile; the user
+  // starts it (Chrome lets an extension record a tab only after the user
+  // invoked it there), so 'start' only asks. The saved meetings are files
+  // (see "Meeting notes: the files"), read by `meetings` without the browser.
+  const micNote = (st: Record<string, unknown>) =>
+    st.mic === "ready"
+      ? st.micMuted === "live" ? "recording" : st.micMuted === "muted" ? "muted in Meet, so not recorded" : "not recorded (couldn't tell whether you're muted)"
+      : st.mic === "denied" ? "not allowed: the user can allow it in Otter's Settings"
+        : "off";
+  tool(
+    "meeting_notes",
+    {
+      description:
+        "Take notes in a Google Meet call the USER is in, in their Chrome: Meet's live captions " +
+        "(who said what, with times), the call's sound, and a picture each time the shared screen " +
+        "changes, saved in a folder on this computer. action='start' asks for notes on the call " +
+        "open in Chrome: the user must then click the Otter icon on the Meet tab and press " +
+        "\"Take notes\" (or press Otter's shortcut there). Chrome doesn't let an AI start recording " +
+        "a tab, so tell the user to do that. 'status' shows whether notes are running and anything " +
+        "wrong (e.g. captions off); 'stop' ends them and saves. Notes also stop on their own when " +
+        "the call ends. Afterwards read the transcript and pictures with meetings.",
+      inputSchema: {
+        action: z.enum(["start", "status", "stop"]),
+      },
+    },
+    async ({ action }) => {
+      const pid = await profileFor();
+      if (action === "start") {
+        const r = await cmd("meeting_request", { agentId, client: clientName() }, 15000, pid);
+        if (r?.state === "recording" || r?.state === "starting") {
+          return text(`Already taking notes on "${r.title}" (${r.minutes} min so far). Call meeting_notes with action='status' or 'stop'.`);
+        }
+        if (r?.state === "saving") {
+          return text(`The last meeting ("${r.title}") is still being saved. Try again in a moment.`);
+        }
+        return text(
+          `Waiting for the user to start the notes on the Google Meet call "${r?.title ?? "in Chrome"}". ` +
+            `Ask them to click the Otter icon in Chrome's toolbar while on that Meet tab and press ` +
+            `"Take notes"${r?.shortcut ? ` (or press ${r.shortcut} on the tab)` : ""}; Otter shows them ` +
+            `the same request on the call. Chrome only lets Otter record a tab after the user does ` +
+            `this, so you can't start it yourself. Then check with meeting_notes(action='status').` +
+            (r?.calls > 1 ? ` (${r.calls} Meet calls are open; this one looked active.)` : ""),
+        );
+      }
+      if (action === "status") {
+        const st = (await cmd("meeting_status", {}, undefined, pid)) as Record<string, any>;
+        if (st?.state === "idle" || st?.state === "waiting") {
+          const last = st.last
+            ? { last_meeting: { id: st.last.id, title: st.last.title, minutes: st.last.minutes, folder: await meetingDir(st.last.id), still_saving: st.last.pending || 0 } }
+            : {};
+          return text(JSON.stringify({
+            state: st.state,
+            ...(st.state === "waiting" ? { note: "Waiting for the user to press \"Take notes\" in the Otter popup on the Meet tab (or the shortcut)." } : {}),
+            ...last,
+          }));
+        }
+        return text(JSON.stringify({
+          state: st.state === "starting" ? "recording" : st.state,
+          id: st.id, title: st.title, minutes: st.minutes,
+          transcript_lines: st.lines, chat_messages: st.chat, screen_pictures: st.screens,
+          captions: st.captions, your_mic: micNote(st),
+          ...(st.chatNote ? { chat_note: st.chatNote.posted ? "posted" : st.chatNote.error ? `not posted: ${st.chatNote.error}` : "posting" } : {}),
+          ...(st.pending ? { pieces_waiting_to_save: st.pending } : {}),
+          ...(st.warnings?.length ? { warnings: st.warnings } : {}),
+          folder: await meetingDir(st.id),
+        }));
+      }
+      // stop
+      const r = (await cmd("meeting_stop", { waitMs: 20000 }, 60000, pid)) as Record<string, any>;
+      if (!r || r.state === "idle") return text("No meeting notes are running.");
+      if (r.state === "starting") return text(`The notes on "${r.title}" are still starting; try again in a moment.`);
+      return text(JSON.stringify({
+        stopped: true, id: r.id, title: r.title, minutes: r.minutes,
+        transcript_lines: r.lines, chat_messages: r.chat, screen_pictures: r.screens,
+        ...(r.pending ? { still_saving: `${r.pending} pieces are waiting to be written; they're saved as soon as possible.` } : {}),
+        ...(r.warnings?.length ? { warnings: r.warnings } : {}),
+        folder: await meetingDir(r.id),
+        next: `Read it with meetings(action='read', id='${r.id}'); after summarising it for the user, save the summary with meetings(action='save_summary').`,
+      }));
+    },
+  );
+
+  const TRANSCRIPT_PAGE = 40000;
+  tool(
+    "meetings",
+    {
+      description:
+        "Meetings saved by meeting_notes, on this computer. action='list' names them (newest " +
+        "first, with length, speakers and what was saved). action='read' returns one (default: " +
+        "the newest): part='transcript' (default) is the captions as \"[hh:mm:ss] Name: words\" " +
+        "lines, in pages (pass offset for the next one); 'screens' returns the screen pictures " +
+        "(a few per call: offset = first picture, limit up to 10) so you can see the slides; " +
+        "'chat' the chat messages; 'info' the details and files. \"You\" in a transcript is the " +
+        "user who took the notes. Use it to write summaries, decisions and action items. " +
+        "action='save_summary' saves your summary (Markdown) as summary.md in the meeting's folder, " +
+        "next to its transcript.txt, so the user finds it there: do it after summarising a meeting. " +
+        "Meetings are saved in a folder the user can open (Documents\\OtterBridge Meetings by default, " +
+        "or the one they chose in Otter's settings); 'list' gives each one's folder.",
+      inputSchema: {
+        action: z.enum(["list", "read", "save_summary"]),
+        id: z.string().max(80).optional().describe("read: the meeting's id from list (default: the newest)."),
+        part: z.enum(["transcript", "screens", "chat", "info"]).optional().describe("read: what to return (default transcript)."),
+        offset: z.number().int().min(0).optional().describe("transcript / chat: character offset of the page; screens: the first picture (0-based)."),
+        limit: z.number().int().min(1).max(10).optional().describe("screens: how many pictures (default 6)."),
+        summary: z.string().min(1).max(100000).optional().describe("save_summary: the summary, in Markdown."),
+      },
+    },
+    async ({ action, id, part, offset, limit, summary }) => {
+      await purgeMeetings(true);
+      const list = await meetingList();
+      if (action === "list") {
+        const { folder } = await meetingSettings();
+        if (!list.length) {
+          return text(`No meetings saved yet (they'll be in ${folder}). Take notes in a Google Meet call with meeting_notes.`);
+        }
+        return text(JSON.stringify(await Promise.all(list.slice(0, 50).map(([i, d]) => meetingSummary(i, d)))));
+      }
+      const mid = id ?? list[0]?.[0];
+      if (!mid) return fail("No meetings saved yet. Take notes in a Google Meet call with meeting_notes.");
+      const found = MEETING_ID_RE.test(mid) ? list.find(([i]) => i === mid) : undefined;
+      if (!found) return fail(`No saved meeting "${mid}". Call meetings with action='list' to see them.`);
+      const dir = found[1];
+      const meta = (await readMeetingJson(dir)) ?? {};
+      if (action === "save_summary") {
+        if (!summary) return fail("Provide 'summary': the meeting's summary in Markdown.");
+        const body = summary.trim() + "\n";
+        await writeFile(join(dir, "summary.md"), /^#\s/.test(body) ? body : `# ${meta.title ?? mid}\n\n${body}`, "utf-8");
+        await audit("meeting", undefined, `summary saved: ${mid} (${summary.length} chars)`);
+        return text(`Saved the summary as ${join(dir, "summary.md")}.`);
+      }
+      const what = part ?? "transcript";
+      if (what === "info") {
+        const files: Record<string, number | null> = {};
+        for (const f of ["transcript.txt", "summary.md"]) files[f] = await fileSize(join(dir, f));
+        for (const f of ["meeting.json", "captions.jsonl", "chat.jsonl", ...Object.values(AUDIO_FILES)]) {
+          files[`data/${f}`] = await fileSize(join(dir, "data", f));
+        }
+        return text(JSON.stringify({ ...(await meetingSummary(mid, dir)), details: meta, file_bytes: files }));
+      }
+      if (what === "screens") {
+        let names: string[] = [];
+        try {
+          names = (await readdir(join(dir, "screens"))).filter((f) => /^\d{4}-\d\d-\d\d-\d\d\.webp$/.test(f)).sort();
+        } catch {
+          /* none */
+        }
+        if (!names.length) return text(`No screen pictures were saved for "${meta.title ?? mid}".`);
+        const from = Math.min(offset ?? 0, names.length - 1);
+        const pick = names.slice(from, from + (limit ?? 6));
+        const content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[] = [
+          {
+            type: "text",
+            text:
+              `Screen pictures ${from + 1}-${from + pick.length} of ${names.length} from "${meta.title ?? mid}".` +
+              (from + pick.length < names.length ? ` More: offset=${from + pick.length}.` : ""),
+          },
+        ];
+        for (const f of pick) {
+          const at = f.slice(5, 13).replace(/-/g, ":");
+          content.push({ type: "text", text: `[${at}] picture ${Number(f.slice(0, 4))}` });
+          content.push({ type: "image", data: (await readFile(join(dir, "screens", f))).toString("base64"), mimeType: "image/webp" });
+        }
+        return { content };
+      }
+      const lines = await readMeetingLines(dir, what === "chat" ? "chat.jsonl" : "captions.jsonl");
+      if (!lines.length) {
+        return text(
+          what === "chat"
+            ? `No chat messages were saved for "${meta.title ?? mid}".`
+            : `No transcript was saved for "${meta.title ?? mid}" (Meet's captions were off or couldn't be read).` +
+                ((await fileSize(join(dir, "data", AUDIO_FILES.call))) != null ? " The call's sound was recorded (data\\call-sound.webm in its folder)." : ""),
+        );
+      }
+      const head =
+        `${what === "chat" ? "Chat" : "Transcript"} of "${meta.title ?? mid}"` +
+        (meta.startedAt ? `, ${new Date(meta.startedAt).toLocaleString()}` : "") +
+        (meta.speakers?.length ? `. Speakers: ${meta.speakers.join(", ")}` : "") +
+        `. "You" is the person who took these notes.\n\n`;
+      const body = lines.map((l) => `[${clockOf(l.t)}] ${l.who ? `${l.who}: ` : ""}${l.text}`).join("\n");
+      const at = Math.min(offset ?? 0, body.length);
+      const page = body.slice(at, at + TRANSCRIPT_PAGE);
+      const next = at + page.length < body.length ? at + page.length : null;
+      return text(
+        (at === 0 ? head : "") + page +
+          (next != null ? `\n\n[${body.length - next} more characters: call again with offset=${next}]` : ""),
+      );
     },
   );
 

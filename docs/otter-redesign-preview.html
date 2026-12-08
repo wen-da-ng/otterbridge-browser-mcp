@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Otter Redesign Preview</title>
+<meta name="claude:search" content="A clickable preview of a redesigned browser extension popup and settings page in a clean iOS-like style with big bold type and calm grouped rows. Switch between situations such as a video call, taking meeting notes, an ordinary website or a pairing problem, push into sub-screens, and flip light and dark themes. A design mock-up for review before building.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700;800&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* VOICE  a design review: the real product, mocked so the owner can click it before it's built
+   IDEA   the OtterBridge console's language shrunk into a 360 px extension popup and a settings tab
+   PICTURE the popup itself, working, with the settings page one switch away
+   COLOUR navy-tinted grey / deep navy grounds, white or navy cards, orange only for the main button and Full Auto's warning
+   TYPE   Atkinson Hyperlegible Next 800 / 400, JetBrains Mono for paths and codes
+   LAYOUT controls across the top, the popup with its notes beside it; settings full width with a sidebar */
+:root{color-scheme:light dark;
+--ground:light-dark(#EEF2F8,#06142E);--surface:light-dark(#FFFFFF,#0B1F44);--s2:light-dark(#F5F8FC,#0E2550);
+--ink:light-dark(#0B1F44,#FFFFFF);--text:light-dark(#14223D,#E6ECF5);--muted:light-dark(#5B6A80,#A3B1C6);--faint:light-dark(#8592A6,#7889A3);
+--line:light-dark(#E3E9F2,#1A3366);--line2:light-dark(#CCD6E5,#26467C);
+--tint:light-dark(#FF5A00,#FF6A1F);--ontint:#0B1F44;--tsoft:light-dark(#FFEADD,#3A2418);--tink:light-dark(#B23D00,#FF9B63);
+--blue:light-dark(#0B6BD3,#5AAEFF);--good:light-dark(#16824A,#45D492);--warn:light-dark(#965500,#FFBE5C);--bad:light-dark(#C8261A,#FF7A6E);
+--segon:light-dark(#FFFFFF,#2A4C86);--hero:light-dark(#FFFFFF,#0F2A5C);--ease:cubic-bezier(.22,1,.36,1);
+--shadow:0 1px 2px rgb(11 31 68/.06),0 8px 24px -12px rgb(11 31 68/.18)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--text);font:16px/1.45 "Atkinson Hyperlegible Next","Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(20px,3vw)}
+h1,h2,h3{color:var(--ink);font-weight:800;letter-spacing:-.025em;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,44px);line-height:1.05}
+.intro{padding:32px 0 8px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end}
+.intro p{margin:10px 0 0;max-width:62ch;color:var(--muted);font-size:17px}
+.note{font-size:13px;color:var(--faint)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:16px 0}
+.seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:3px;border-radius:12px;background:light-dark(#E3E9F2,#0E2550);border:1px solid var(--line)}
+.seg button{border:0;background:none;padding:7px 14px;border-radius:9px;font-weight:700;font-size:14px;color:var(--muted);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--segon);color:var(--ink);box-shadow:0 1px 3px rgb(11 31 68/.15)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 13px;font-size:14px;font-weight:700;color:var(--muted)}
+.chips button[aria-pressed=true]{border-color:var(--ink);color:var(--ink)}
+.stage{display:grid;grid-template-columns:auto minmax(0,1fr);gap:40px;align-items:start;padding:8px 0 40px}
+@media(max-width:820px){.stage{grid-template-columns:minmax(0,1fr)}.intro{grid-template-columns:minmax(0,1fr)}}
+/* ---------- popup ---------- */
+.popup{width:360px;max-width:100%;height:580px;background:var(--ground);border-radius:16px;box-shadow:0 24px 60px -20px rgb(11 31 68/.45),0 0 0 1px var(--line);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.pscroll{flex:1;overflow-y:auto;padding:14px 14px 16px;scrollbar-width:thin}
+.phead{display:flex;align-items:center;gap:9px;padding:2px 2px 12px}
+.phead img{width:28px;height:28px;border-radius:8px}
+.phead b{font-size:17px;color:var(--ink);font-weight:800;letter-spacing:-.01em}
+.status{margin-left:auto;display:inline-flex;align-items:center;gap:6px;border:0;background:none;font-size:14px;font-weight:700;color:var(--muted);padding:6px 8px;border-radius:999px}
+.status:hover{background:var(--s2)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--good)}
+.status.bad{color:var(--bad)}.status.bad .dot{background:var(--bad)}
+.attn{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:light-dark(#FDECEA,#3A1717);color:var(--ink);border-radius:16px;padding:12px 14px;margin-bottom:12px}
+.attn b{display:block;font-size:15px}.attn span{font-size:13px;color:var(--muted)}
+.card{background:var(--hero);border-radius:22px;padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
+.card .kicker{font-size:13px;color:var(--muted);font-weight:700}
+.card h2{font-size:22px;line-height:1.15;margin:2px 0 4px}
+.big{font-size:42px;font-weight:800;color:var(--ink);letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums}
+.card .line{font-size:14px;color:var(--muted);margin-top:6px}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--bad)}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--bad);animation:blink 1.4s infinite}
+@keyframes blink{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.live i{animation:none}}
+.main{width:100%;height:50px;border:0;border-radius:999px;background:var(--tint);color:var(--ontint);font-weight:800;font-size:17px;margin-top:12px;transition:transform .12s var(--ease)}
+.main:active{transform:scale(.98)}
+.second{width:100%;height:44px;border:1px solid var(--line2);border-radius:999px;background:var(--surface);color:var(--ink);font-weight:800;font-size:15px;margin-top:10px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.asked{margin-top:8px;font-size:14px;font-weight:700;color:var(--tink)}
+.warn{margin-top:8px;font-size:13px;color:var(--warn)}
+.sw{position:relative;width:46px;height:28px;flex:none;border:0;border-radius:999px;background:var(--line2);padding:0;transition:background .18s var(--ease)}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgb(0 0 0/.3);transition:transform .2s var(--ease)}
+.sw[aria-checked=true]{background:var(--good)}.sw[aria-checked=true]::after{transform:translateX(18px)}
+.sw.auto[aria-checked=true]{background:var(--tint)}
+.inline{display:flex;align-items:center;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.inline .t{flex:1}.inline b{display:block;font-size:15px;color:var(--ink)}
+.quote{font-size:13px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.link{border:0;background:none;padding:0;color:var(--blue);font-weight:700;font-size:14px}
+.group{background:var(--surface);border-radius:20px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:14px}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:11px 16px;border:0;background:none;text-align:left;position:relative}
+.row+.row::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:1px solid var(--line)}
+button.row:hover{background:var(--s2)}
+.row .t{flex:1;min-width:0}
+.row b{display:block;font-size:16px;color:var(--ink);font-weight:700}
+.row small{display:block;font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row small.amber{color:var(--warn);font-weight:700}
+.row .v{font-size:14px;color:var(--muted);white-space:nowrap;max-width:46%;overflow:hidden;text-overflow:ellipsis}
+.chev{color:var(--faint);font-size:18px;line-height:1}
+.row .seg{flex:none}.row .seg button{padding:6px 10px;font-size:13px}
+.row.wide{flex-wrap:wrap;row-gap:8px}.row.wide .seg{width:100%}
+.pfoot{display:flex;justify-content:center;padding:4px 0 0}
+.back{display:inline-flex;align-items:center;gap:4px;border:0;background:none;color:var(--blue);font-weight:700;font-size:15px;padding:4px 2px 10px}
+.ptitle{font-size:28px;margin:0 2px 12px}
+.field{width:100%;height:46px;border:1px solid var(--line2);border-radius:14px;background:var(--surface);padding:0 12px;font-size:16px}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px;letter-spacing:.02em}
+.hint{font-size:13px;color:var(--muted);margin:8px 4px 14px}
+.opt{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;border:0;background:none;padding:12px 16px;position:relative}
+.opt+.opt::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:1px solid var(--line)}
+.opt b{display:block;font-size:16px;color:var(--ink)}.opt span{font-size:13px;color:var(--muted)}
+.radio{width:22px;height:22px;border-radius:50%;border:2px solid var(--line2);flex:none;margin-top:1px}
+.opt[aria-checked=true] .radio{border:7px solid var(--blue)}
+.x{border:0;background:none;color:var(--faint);font-size:16px;width:36px;height:36px;border-radius:10px}
+.x:hover{color:var(--bad);background:var(--s2)}
+.toast{position:absolute;left:14px;right:14px;bottom:14px;background:var(--ink);color:var(--ground);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:700;display:flex;justify-content:space-between;gap:10px;transform:translateY(120%);transition:transform .35s var(--ease)}
+.toast.on{transform:none}.toast button{border:0;background:none;color:var(--tint);font-weight:800}
+/* ---------- notes beside the popup ---------- */
+.notes h2{font-size:26px;margin-bottom:10px}
+.notes ol{margin:0;padding-left:20px;display:grid;gap:10px;max-width:60ch}
+.notes li::marker{color:var(--faint);font-weight:800}
+.notes b{color:var(--ink)}
+.was{margin-top:22px;background:var(--surface);border-radius:20px;padding:16px 18px;box-shadow:var(--shadow);max-width:60ch}
+.was h3{font-size:17px;margin-bottom:6px}.was p{margin:0;font-size:15px;color:var(--muted)}
+/* ---------- settings ---------- */
+.settings{background:var(--ground);border-radius:16px;box-shadow:0 24px 60px -20px rgb(11 31 68/.45),0 0 0 1px var(--line);display:grid;grid-template-columns:240px minmax(0,1fr);min-height:640px;overflow:hidden;margin-bottom:40px}
+.side{padding:20px 12px;border-right:1px solid var(--line);background:var(--surface)}
+.side .brand{display:flex;gap:9px;align-items:center;padding:0 8px 16px}
+.side .brand img{width:28px;height:28px;border-radius:8px}.side .brand b{font-size:17px;color:var(--ink)}
+.side button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:12px;padding:11px 12px;font-weight:700;color:var(--text);font-size:15px}
+.side button[aria-current=page]{background:var(--tsoft);color:var(--tink)}
+.side button:hover:not([aria-current=page]){background:var(--s2)}
+.sbody{padding:28px clamp(16px,4vw,48px) 40px;max-width:760px}
+.sbody h2{font-size:clamp(32px,4vw,40px);margin-bottom:6px}
+.sbody .sub{color:var(--muted);margin:0 0 20px}
+.sbody h3{font-size:14px;color:var(--muted);font-weight:700;margin:22px 4px 8px;letter-spacing:0}
+.srow{display:flex;align-items:center;gap:16px;min-height:68px;padding:12px 18px;position:relative;flex-wrap:wrap}
+.srow+.srow::before{content:"";position:absolute;top:0;left:18px;right:0;border-top:1px solid var(--line)}
+.srow .t{flex:1 1 240px}
+.srow b{display:block;font-size:16px;color:var(--ink)}.srow small{display:block;font-size:14px;color:var(--muted)}
+.path{display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:100%}
+.path code{flex:1 1 260px;background:var(--s2);border-radius:12px;padding:10px 12px;overflow-wrap:anywhere;color:var(--ink)}
+.pill{border:1px solid var(--line2);background:var(--surface);border-radius:999px;padding:8px 14px;font-weight:800;color:var(--ink);font-size:14px;white-space:nowrap}
+textarea.field{height:auto;min-height:84px;padding:10px 12px;resize:vertical;line-height:1.45}
+details.fine{background:var(--surface);border-radius:20px;box-shadow:var(--shadow);margin-top:14px}
+details.fine summary{padding:16px 18px;font-weight:800;color:var(--ink);cursor:pointer}
+details.fine .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:4px 24px;padding:0 18px 18px}
+.slider{display:grid;gap:4px;font-size:14px;color:var(--muted)}
+.slider input{accent-color:var(--tint)}
+.preview{height:120px;border-radius:16px;background:var(--s2);position:relative;overflow:hidden;margin-bottom:8px}
+.preview i{position:absolute;width:22px;height:22px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:linear-gradient(#FFE014,#F24E07);top:50%;left:10%;animation:glide 3.2s var(--ease) infinite alternate}
+@keyframes glide{to{left:82%;top:30%}}
+@media(prefers-reduced-motion:reduce){.preview i{animation:none}}
+@media(max-width:820px){.settings{grid-template-columns:minmax(0,1fr)}.side{border-right:0;border-bottom:1px solid var(--line);display:flex;overflow-x:auto;gap:4px;padding:10px}.side .brand{display:none}.side button{width:auto;white-space:nowrap}}
+footer{padding:0 0 40px;font-size:13px;color:var(--faint)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="intro">
+    <div>
+      <h1>Otter, redesigned: the popup shows what matters for this tab</h1>
+      <p>One card for the tab you're on (a call, a site, a recording), the three things you change often, and everything else one tap away. Click through it: buttons, switches and rows work.</p>
+    </div>
+    <div class="note">Sample data. Nothing here touches your browser.</div>
+  </div>
+  <div class="bar">
+    <div class="seg" role="group" aria-label="View" id="view">
+      <button data-v="popup" aria-pressed="true">Popup</button><button data-v="settings" aria-pressed="false">Settings page</button>
+    </div>
+    <div class="chips" role="group" aria-label="Situation" id="scen"></div>
+    <div class="seg" role="group" aria-label="Theme" id="theme" style="margin-left:auto">
+      <button data-t="" aria-pressed="true">Automatic</button><button data-t="light" aria-pressed="false">Light</button><button data-t="dark" aria-pressed="false">Dark</button>
+    </div>
+  </div>
+  <div id="stage"></div>
+  <footer>Preview for the OtterBridge extension redesign, 9 Dec 2026. Every action is listed in docs/UX.md.</footer>
+</div>
+<script>
+{
+const ICON = "data:image/png;base64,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";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const NOTE = "Heads-up: I'm taking notes of this call with Claude Code. The captions, audio and shared screens are saved on my computer to write a summary afterwards.";
+const SCEN = [
+  ["meet", "On a Meet call"], ["notes", "Taking notes"], ["site", "On a website"],
+  ["rec", "Recording a flow"], ["pair", "Needs pairing"], ["chrome", "Chrome page"],
+];
+const st = {
+  view: "popup", scen: "meet", screen: "home", auto: false, speed: "Watch", tell: true, asked: true,
+  rule: "Normal", flows: ["Order lunch", "Weekly report", "Expense claim"], steps: 7, saving: false,
+  last: "Launch sync · 42 min", section: "General", cursor: true, autoclose: true, js: false, mic: true, pics: true, age: "Never", toast: "",
+  min: 12,
+};
+const $ = (id) => document.getElementById(id);
+const sw = (key, label, auto) => `<button class="sw${auto ? " auto" : ""}" role="switch" aria-checked="${st[key]}" aria-label="${esc(label)}" data-sw="${key}"></button>`;
+const seg = (key, opts, label) => `<div class="seg" role="group" aria-label="${esc(label)}">${opts.map((o) => `<button data-seg="${key}" data-val="${esc(o)}" aria-pressed="${st[key] === o}">${esc(o)}</button>`).join("")}</div>`;
+const row = (b, small, right, go, cls = "") => `<${go ? `button data-go="${go}"` : "div"} class="row"><span class="t"><b>${b}</b><small class="${cls}">${small}</small></span>${right}${go ? '<span class="chev">›</span>' : ""}</${go ? "button" : "div"}>`;
+
+// ----- popup screens -----
+function card() {
+  switch (st.scen) {
+    case "meet": return `<div class="card"><div class="kicker">Google Meet call · urp-hikz-nvf</div><h2>Meeting notes</h2>
+      <div class="line">Who said what, the sound and the slides, for Claude to summarise.</div>
+      ${st.asked ? '<div class="asked">Claude Code asked to take notes on this call.</div>' : ""}
+      <button class="main" data-act="takeNotes">Take notes</button>
+      <div class="inline"><span class="t"><b>Tell everyone in the chat</b><span class="quote">${st.tell ? `“${esc(NOTE)}”` : "Nobody is told. Recording people may need their consent."}</span>${st.tell ? ' <button class="link" data-go="message">Edit</button>' : ""}</span>${sw("tell", "Tell everyone in the chat")}</div></div>`;
+    case "notes": return `<div class="card"><div class="live"><i></i>Taking notes · Launch sync</div>
+      <div class="big" style="margin-top:10px">${st.min} min</div>
+      <div class="line">84 lines · 6 pictures · your mic on</div>
+      <div class="warn">Nobody else has spoken for a while. If people are talking, check Meet's captions are on.</div>
+      <div class="pair"><button class="second" data-act="stopNotes">Stop</button><button class="second" data-act="open">Open folder</button></div></div>`;
+    case "site": return `<div class="card"><div class="kicker">This tab</div><h2>shop.example.com</h2>
+      <button class="row" style="padding:10px 0;min-height:0" data-go="rule"><span class="t"><b style="font-size:15px">AI on this site</b><small>${{ Normal: "As usual", Ask: "Every action needs your OK", "Read only": "Look, don't touch", Block: "Can't open or read it" }[st.rule]}</small></span><span class="v">${esc(st.rule)}</span><span class="chev">›</span></button>
+      <button class="second" data-act="record">Record a flow</button></div>`;
+    case "rec": return st.saving
+      ? `<div class="card"><div class="kicker">Recorded on shop.example.com</div><h2>Name this flow</h2>
+        <input class="field" id="fname" value="Order lunch 9 Dec" style="margin-top:8px" aria-label="Flow name">
+        <div class="pair"><button class="second" data-act="discard">Discard</button><button class="main" data-act="save">Save</button></div></div>`
+      : `<div class="card"><div class="live"><i></i>Recording this tab</div><div class="big" style="margin-top:10px">${st.steps} steps</div>
+        <div class="line">Do the task here; clicks, typing and choices are saved. Passwords never are.</div>
+        <button class="second" data-act="stopRec">Stop</button></div>`;
+    case "pair": return `<div class="card"><div class="kicker">This tab</div><h2>docs.google.com</h2><div class="line">Pair Otter first, then your AI app can use this browser.</div></div>`;
+    case "chrome": return `<div class="card"><div class="kicker">This tab</div><h2>New tab</h2><div class="line">Otter can't work on Chrome's own pages. Open a website.</div></div>`;
+  }
+}
+function home() {
+  const bad = st.scen === "pair";
+  return `<div class="phead"><img src="${ICON}" alt=""><b>OtterBridge</b>
+    <button class="status${bad ? " bad" : ""}" data-go="conn"><span class="dot"></span>${bad ? "Needs pairing" : "Connected"}</button></div>
+    ${bad ? `<button class="attn" data-go="conn"><span class="t"><b>Paste your pairing code</b><span>Your AI app shows it. Tap to paste it here.</span></span><span class="chev">›</span></button>` : ""}
+    ${card()}
+    <div class="group">
+      ${row("Full Auto", st.auto ? "No approval prompts" : "Asks before buy, pay, send, delete", sw("auto", "Full Auto", true), "", st.auto ? "amber" : "")}
+      <div class="row wide"><span class="t"><b>Speed</b><small>${{ Watch: "Animated, at a human pace", Fast: "Animated, quicker", Instant: "No animation, still real input" }[st.speed]}</small></span>${seg("speed", ["Watch", "Fast", "Instant"], "Speed")}</div>
+    </div>
+    <div class="group">
+      ${row("Saved flows", "Replay a task you did once", `<span class="v">${st.flows.length}</span>`, "flows")}
+      ${row("Meetings", `Last: ${esc(st.last)}`, "", "meetings")}
+      ${row("This browser", "Work · you@example.com", "", "browser")}
+    </div>
+    <div class="pfoot"><button class="link" data-act="settings">Settings</button></div>`;
+}
+const SCREENS = {
+  conn: () => `<h2 class="ptitle">Connection</h2>
+    <div class="group">${row("Status", st.scen === "pair" ? "Waiting for the pairing code" : "Connected to Claude Code", "")}
+      ${row("Require pairing", "Only apps that know the code can use this browser", `<button class="sw" role="switch" aria-checked="true" aria-label="Require pairing"></button>`)}</div>
+    <input class="field mono" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" aria-label="Pairing code">
+    <button class="main" data-act="pair">Pair</button>
+    <p class="hint">Ask Claude to pair this browser to see the code, or copy it from a profile that's paired already (Show code there).</p>`,
+  rule: () => `<h2 class="ptitle">AI on shop.example.com</h2><div class="group">${[
+    ["Normal", "As usual. Risky clicks still ask you."], ["Ask", "Every action needs your OK, even with Full Auto."],
+    ["Read only", "Agents can look, not click or type."], ["Block", "Agents can't open or read this site."],
+  ].map(([k, d]) => `<button class="opt" role="radio" aria-checked="${st.rule === k}" data-rule="${k}"><span class="radio"></span><span><b>${k}</b><span>${d}</span></span></button>`).join("")}</div>
+    <p class="hint">Covers the site and its subdomains. All rules are in Settings › Safety.</p>`,
+  flows: () => `<h2 class="ptitle">Saved flows</h2>${st.flows.length ? `<div class="group">${st.flows.map((f, i) => `<div class="row"><span class="t"><b>${esc(f)}</b><small>${[7, 12, 5][i % 3]} steps · shop.example.com</small></span><button class="x" data-del="${i}" aria-label="Delete ${esc(f)}">✕</button></div>`).join("")}</div>
+    <p class="hint">Ask Claude to run one by name: “run Order lunch”.</p>` : `<div class="card"><h2>No flows yet</h2><div class="line">Record one on any website: do the task once, Claude repeats it.</div></div>`}`,
+  meetings: () => `<h2 class="ptitle">Meetings</h2><div class="group">
+    ${row("Launch sync", "Today, 12:42 am · 42 min · summary saved", "", "")}
+    ${row("Weekly standup", "Mon, 9:00 am · 18 min", "", "")}</div>
+    <button class="second" data-act="open">Open meetings folder</button>
+    <p class="hint">Saved in Documents\\OtterBridge Meetings. Ask Claude: “summarise my last meeting”. Change the folder in Settings › Meeting notes.</p>`,
+  browser: () => `<h2 class="ptitle">This browser</h2><label class="hint" for="pname" style="display:block;margin:0 4px 6px">Profile name (what your AI app sees)</label>
+    <input class="field" id="pname" value="Work"><p class="hint">Signed in to Chrome as you@example.com.</p>`,
+  message: () => `<h2 class="ptitle">Chat message</h2><textarea class="field" aria-label="Chat message">${esc(NOTE)}</textarea>
+    <p class="hint">Sent from your account when notes start. {assistant} becomes your AI app's name. Empty uses this default.</p>`,
+};
+const NOTES = {
+  home: {
+    meet: ["<b>One card for this tab.</b> On a call it's meeting notes; the orange button is the only colour on the screen.", "<b>The chat message is visible before you start</b>, with a switch, not hidden in Settings.", "<b>Full Auto and Speed</b> are the two switches people change often. Speed replaces both the presets and “Fast mode”.", "<b>Flows, meetings and this browser</b> are one-line rows that open their own screen."],
+    notes: ["<b>The big number is the time.</b> Lines, pictures and the mic sit quietly under it.", "<b>Warnings are amber text</b>, never a coloured box.", "<b>Stop and Open folder</b> side by side; the toolbar icon also shows REC."],
+    site: ["<b>The site rule moved into the card</b> as one row, instead of a permanent four-way band at the top.", "<b>Record a flow</b> only appears on pages you can record."],
+    rec: ["<b>The step count is the big number.</b>", "Stop, then name and Save or Discard, in the same card."],
+    pair: ["<b>Trouble rises to the top</b> as one red line that opens the Connection screen.", "When all is well, pairing is never on the home screen."],
+    chrome: ["<b>Nothing to do here, so nothing is shown</b> but a sentence. No disabled buttons."],
+  },
+};
+const WAS = {
+  meet: "A 280 px column with eight bands: site rule, pairing, profile, speed, flows, meeting notes, three switches, two buttons — on every tab.",
+  notes: "A one-line “Taking notes · 12 min · 84 lines” among the other bands.",
+  site: "The four-way site rule band and the flow recorder were always on screen, with everything else.",
+  rec: "The recording shared the column with every other band.",
+  pair: "The pairing switch and field were always shown, even when paired.",
+  chrome: "Every band showed, with disabled buttons and tooltips explaining why.",
+};
+
+function popup() {
+  const s = st.screen;
+  const body = s === "home" ? home() : `<button class="back" data-go="home">‹ Back</button>${SCREENS[s]()}`;
+  return `<div class="popup" aria-label="Otter popup"><div class="pscroll">${body}</div><div class="toast${st.toast ? " on" : ""}"><span>${esc(st.toast)}</span>${st.toast.startsWith("Deleted") ? '<button data-act="undo">Undo</button>' : ""}</div></div>`;
+}
+function notes() {
+  const list = st.screen === "home" ? NOTES.home[st.scen] : [{
+    conn: "<b>Pairing lives on its own screen</b>, reached from the status or the red line.",
+    rule: "<b>One choice per row, each with one line</b> saying what it means.",
+    flows: "<b>Delete has Undo for 5 seconds</b> instead of a browser confirm box.",
+    meetings: "<b>Recent meetings and the folder</b>, read from the server.",
+    browser: "<b>The profile name</b>, rarely changed, off the home screen.",
+    message: "<b>The chat message</b> can be edited right where it's used.",
+  }[st.screen]];
+  return `<div class="notes"><h2>What changed here</h2><ol>${list.map((x) => `<li>${x}</li>`).join("")}</ol>
+    <div class="was"><h3>Today</h3><p>${esc(WAS[st.scen])}</p></div></div>`;
+}
+
+// ----- settings page -----
+const SECTIONS = ["General", "Safety", "Meeting notes", "Cursor & typing"];
+function settings() {
+  const S = {
+    General: `<h2>General</h2><p class="sub">How agents work in this browser.</p>
+      <div class="group"><div class="srow"><span class="t"><b>Speed</b><small>Watch: animated at a human pace · Fast: quicker · Instant: no animation</small></span>${seg("speed", ["Watch", "Fast", "Instant"], "Speed")}</div>
+      <div class="srow"><span class="t"><b>Show the AI's cursor</b><small>An orange cursor shows where the agent points</small></span>${sw("cursor", "Show the AI's cursor")}</div>
+      <div class="srow"><span class="t"><b>Close agent windows when their app quits</b><small>5 minutes after, so tab groups don't pile up</small></span>${sw("autoclose", "Close agent windows")}</div>
+      <div class="srow"><span class="t"><b>Close agent windows now</b><small>Every Otter window and tab group</small></span><button class="pill">Close now</button></div></div>`,
+    Safety: `<h2>Safety</h2><p class="sub">What agents may do without asking you.</p>
+      <div class="group"><div class="srow"><span class="t"><b>Full Auto</b><small>${st.auto ? "On: buy, pay, send and delete clicks run without asking" : "Off: risky clicks ask you first"}</small></span>${sw("auto", "Full Auto", true)}</div>
+      <div class="srow"><span class="t"><b>Allow run JavaScript</b><small>evaluate_js. Each call still asks you</small></span>${sw("js", "Allow run JavaScript")}</div></div>
+      <h3>Site rules</h3><div class="group">
+      <div class="srow"><span class="t"><b>mybank.com</b><small>Block · and its subdomains</small></span><button class="x" aria-label="Remove">✕</button></div>
+      <div class="srow"><span class="t"><b>mail.google.com</b><small>Ask before every action</small></span><button class="x" aria-label="Remove">✕</button></div>
+      <div class="srow"><input class="field" placeholder="Add a site, e.g. mybank.com" style="flex:1 1 220px" aria-label="Site"><button class="pill">Add</button></div></div>
+      <h3>Pairing</h3><div class="group"><div class="srow"><span class="t"><b>Require pairing</b><small>Paired · only apps with the code can use this browser</small></span><button class="sw" role="switch" aria-checked="true" aria-label="Require pairing"></button></div>
+      <div class="srow"><span class="t"><b>Pairing code</b><small class="mono">••••-••••-••••-••••-K7QM</small></span><button class="pill">Show</button><button class="pill">Change</button></div></div>`,
+    "Meeting notes": `<h2>Meeting notes</h2><p class="sub">Google Meet calls: captions with names, the sound and the slides, saved on this computer.</p>
+      <div class="group"><div class="srow"><span class="t"><b>Save meetings in</b></span><div class="path"><code class="mono">C:\\Users\\you\\Documents\\OtterBridge Meetings</code><button class="pill">Change</button><button class="pill">Open</button></div></div>
+      <div class="srow"><span class="t"><b>Delete whole meetings after</b><small>Empty false starts and 30-day-old sound go on their own</small></span>${seg("age", ["Never", "30 days", "90 days", "1 year"], "Delete after")}</div></div>
+      <h3>When notes start</h3><div class="group">
+      <div class="srow"><span class="t"><b>Tell everyone in the chat</b><small>Sent from your account</small></span>${sw("tell", "Tell everyone in the chat")}</div>
+      <div class="srow"><textarea class="field" aria-label="Chat message">${esc(NOTE)}</textarea><small style="color:var(--muted)">{assistant} becomes your AI app's name (now: Claude Code).</small></div>
+      <div class="srow"><span class="t"><b>Record my microphone</b><small>Only while you're not muted in Meet · Allowed</small></span>${sw("mic", "Record my microphone")}</div>
+      <div class="srow"><span class="t"><b>Screen pictures</b><small>A picture each time the shared screen changes</small></span>${sw("pics", "Screen pictures")}</div>
+      <div class="srow"><span class="t"><b>Shortcut</b><small>Start or stop notes on the call</small></span><code class="mono">Alt+Shift+N</code><button class="pill">Change</button></div></div>`,
+    "Cursor & typing": `<h2>Cursor &amp; typing</h2><p class="sub">How the agent's cursor looks and moves. Speed sets all of this; fine-tune if you like.</p>
+      <div class="preview" aria-hidden="true"><i></i></div>
+      <details class="fine"><summary>Fine-tune</summary><div class="grid">${["Move speed", "Path curvature", "Typing speed", "Scroll distance", "Drift", "Cursor size"].map((n) => `<label class="slider">${n}<input type="range"></label>`).join("")}</div></details>`,
+  };
+  return `<div class="settings"><nav class="side" aria-label="Settings sections"><div class="brand"><img src="${ICON}" alt=""><b>Otter settings</b></div>
+    ${SECTIONS.map((s) => `<button data-sec="${esc(s)}" aria-current="${st.section === s ? "page" : "false"}">${esc(s)}</button>`).join("")}</nav>
+    <div class="sbody">${S[st.section]}</div></div>`;
+}
+
+function render() {
+  $("scen").hidden = st.view !== "popup";
+  $("scen").innerHTML = SCEN.map(([k, l]) => `<button data-scen="${k}" aria-pressed="${st.scen === k}">${l}</button>`).join("");
+  document.querySelectorAll("#view button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === st.view)));
+  $("stage").innerHTML = st.view === "popup" ? `<div class="stage">${popup()}${notes()}</div>` : settings();
+}
+let toastTimer = null;
+function toast(t) { st.toast = t; render(); clearTimeout(toastTimer); toastTimer = setTimeout(() => { st.toast = ""; render(); }, 5000); }
+let undo = null;
+const ACT = {
+  takeNotes: () => { st.scen = "notes"; st.asked = false; },
+  stopNotes: () => { st.scen = "meet"; st.last = "Launch sync · 12 min"; toast("Saved: Launch sync · 12 min"); },
+  open: () => toast("Opened in File Explorer"),
+  record: () => { st.scen = "rec"; st.saving = false; },
+  stopRec: () => { st.saving = true; },
+  save: () => { const n = ($("fname") || {}).value || "New flow"; st.flows.unshift(n); st.saving = false; st.scen = "site"; toast(`Saved “${n}”`); },
+  discard: () => { st.saving = false; st.scen = "site"; },
+  pair: () => { st.scen = "site"; st.screen = "home"; toast("Paired. Your AI app can use this browser."); },
+  settings: () => { st.view = "settings"; },
+  undo: () => { if (undo) { st.flows.splice(undo.i, 0, undo.f); undo = null; st.toast = ""; } },
+};
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button,[data-go]");
+  if (!t) return;
+  const d = t.dataset;
+  if (d.v) st.view = d.v;
+  else if (d.t !== undefined && t.closest("#theme")) {
+    document.documentElement.dataset.theme = d.t;
+    if (!d.t) delete document.documentElement.dataset.theme;
+    document.querySelectorAll("#theme button").forEach((b) => b.setAttribute("aria-pressed", String(b === t)));
+    return;
+  } else if (d.scen) { st.scen = d.scen; st.screen = "home"; st.saving = false; }
+  else if (d.go) st.screen = d.go;
+  else if (d.sw) st[d.sw] = !st[d.sw];
+  else if (d.seg) st[d.seg] = d.val;
+  else if (d.rule) st.rule = d.rule;
+  else if (d.sec) st.section = d.sec;
+  else if (d.del) { const i = Number(d.del); undo = { i, f: st.flows[i] }; st.flows.splice(i, 1); toast(`Deleted “${undo.f}”`); return; }
+  else if (d.act && ACT[d.act]) { ACT[d.act](); if (d.act === "stopNotes" || d.act === "open" || d.act === "save" || d.act === "pair" || d.act === "undo") return; }
+  else return;
+  render();
+});
+setInterval(() => { if (st.scen === "notes" && st.view === "popup" && st.screen === "home") { st.min++; render(); } }, 60000);
+render();
+}
+</script>
+</body>
+</html>

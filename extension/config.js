@@ -61,6 +61,12 @@
     // --- Advanced ---
     allowJsEval: false, // permit the evaluate_js tool to run JS in pages (opt-in)
 
+    // --- Meeting notes (Google Meet) ---
+    meetingChatNote: true, // post "notes are being taken" in the meeting chat when notes start
+    meetingChatNoteText: "", // the user's own wording for it ("" = MEETING_CHAT_NOTE)
+    meetingMic: true, // record your microphone too (only while you're not muted in Meet)
+    meetingScreens: true, // keep a picture each time the shared screen changes
+
     // --- Site rules ---
     // [{ pattern: "bank.com", mode: "block" | "read" | "ask" }], set only by
     // the user (popup / options) — no tool can change them. See siteRuleFor.
@@ -117,7 +123,48 @@
       s.settingsVersion = 2;
     }
     s.siteRules = normalizeSiteRules(stored && stored.siteRules);
+    s.meetingChatNoteText = typeof s.meetingChatNoteText === "string" ? s.meetingChatNoteText.slice(0, CHAT_NOTE_MAX) : "";
     return s;
+  }
+
+  // ---- Speed: one choice for how agents move ----
+  // Watch / Fast / Instant set a cursor preset AND the agent speed together
+  // (they used to be two controls). Changing a fine-tune slider makes it
+  // "custom"; Instant always means no animation (agentSpeed "fast").
+  const SPEEDS = {
+    watch: { preset: "natural", agentSpeed: "watch" },
+    fast: { preset: "fast", agentSpeed: "watch" },
+    instant: { preset: "instant", agentSpeed: "fast" },
+  };
+  function speedOf(s) {
+    if (s.agentSpeed === "fast") return "instant";
+    for (const name of Object.keys(PRESETS)) {
+      const p = PRESETS[name];
+      if (Object.keys(p).every((k) => s[k] === p[k])) return name === "natural" ? "watch" : name === "fast" ? "fast" : "custom";
+    }
+    return "custom";
+  }
+  function applySpeed(name, current) {
+    const sp = SPEEDS[name];
+    if (!sp) return current;
+    return { ...applyPreset(sp.preset, current), agentSpeed: sp.agentSpeed };
+  }
+
+  // ---- Meeting notes: the chat note ----
+  // Posted in the meeting chat when notes start (if the user leaves it on),
+  // from the user's own account, so it's written as them. They can reword it
+  // in the options page; empty means this default. {assistant} becomes the
+  // name of the user's AI app (the one that asked for the notes, or the one
+  // connected), e.g. "Claude Code", else ASSISTANT_FALLBACK.
+  const MEETING_CHAT_NOTE =
+    "Heads-up: I'm taking notes of this call with {assistant}. The captions, audio and " +
+    "shared screens are saved on my computer to write a summary afterwards.";
+  const ASSISTANT_FALLBACK = "my AI assistant";
+  const CHAT_NOTE_MAX = 500;
+  function chatNoteText(s, assistant) {
+    const t = String((s && s.meetingChatNoteText) || "").replace(/\s+/g, " ").trim().slice(0, CHAT_NOTE_MAX);
+    const name = String(assistant || "").replace(/\s+/g, " ").trim().slice(0, 40) || ASSISTANT_FALLBACK;
+    return (t || MEETING_CHAT_NOTE).replace(/\{assistant\}/gi, name).slice(0, CHAT_NOTE_MAX);
   }
 
   // ---- Site rules ----
@@ -276,5 +323,7 @@
     normalizePairingCode,
     DANGER_SOURCE, isDanger, refuseUngated,
     SITE_MODES, normalizeSitePattern, normalizeSiteRules, siteRuleFor,
+    MEETING_CHAT_NOTE, ASSISTANT_FALLBACK, CHAT_NOTE_MAX, chatNoteText,
+    SPEEDS, speedOf, applySpeed,
   };
 })(typeof self !== "undefined" ? self : this);

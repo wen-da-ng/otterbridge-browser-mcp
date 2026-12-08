@@ -1,7 +1,8 @@
 // config.js defines OtterConfig (shared DEFAULTS / PRESETS / helpers). Must be
 // imported before anything reads settings. recorder-core.js defines
 // OtterRecorder (recorded events -> run_script steps; see "Flow recorder").
-importScripts("config.js", "recorder-core.js");
+// meet-core.js defines OtterMeet (see "Meeting notes").
+importScripts("config.js", "recorder-core.js", "meet-core.js");
 
 // Live settings from chrome.storage.sync, refreshed whenever they change.
 let S = OtterConfig.DEFAULTS;
@@ -54,6 +55,10 @@ let autoBadgeFallback = false; // Full Auto mark couldn't be drawn: shown as a b
 // The flow recording in progress (see "Flow recorder"); declared up here
 // because the badge reads it.
 let recording = null;
+// Meeting notes in progress, and an AI's request for them (see "Meeting
+// notes"); up here for the same reason.
+let meeting = null;
+let meetingAsk = null;
 
 async function reflectApprovalMode() {
   const auto = S.approvalMode === "auto";
@@ -77,16 +82,20 @@ Full Auto is ON — no approval prompts` : ACTION_TITLE,
 }
 
 // The one owner of the toolbar badge: pairing trouble wins ("!" — open the
-// popup), then a running flow recording ("REC"), then the Full Auto fallback
-// badge, otherwise nothing.
+// popup), then meeting notes or a flow being recorded ("REC"), then an AI
+// asking for meeting notes ("ASK"), then the Full Auto fallback badge,
+// otherwise nothing.
 function refreshBadge() {
   const st = pairingStatus().state;
   if (["unpaired", "mismatch", "refused", "waiting"].includes(st)) {
     chrome.action.setBadgeText({ text: "!" });
     chrome.action.setBadgeBackgroundColor({ color: "#D93025" });
-  } else if (recording && !recording.stopped) {
+  } else if ((recording && !recording.stopped) || (meeting && meeting.status !== "saving")) {
     chrome.action.setBadgeText({ text: "REC" });
     chrome.action.setBadgeBackgroundColor({ color: "#D93025" });
+  } else if (meetingAsk && Date.now() - meetingAsk.at < 10 * 60 * 1000) {
+    chrome.action.setBadgeText({ text: "ASK" });
+    chrome.action.setBadgeBackgroundColor({ color: "#F24E07" });
   } else if (autoBadgeFallback && S.approvalMode === "auto") {
     chrome.action.setBadgeText({ text: "▶▶" });
     chrome.action.setBadgeBackgroundColor({ color: "#F24E07" });
@@ -137,6 +146,11 @@ async function sayHello(sock) {
 // Renamed in the popup: tell every connected server right away.
 // Only paired sockets ever learn who we are.
 const trustedSockets = new WeakSet();
+// The AI apps each server is serving right now (from its heartbeat), for the
+// meeting chat note ("…notes with Claude Code").
+const socketClients = new WeakMap(); // socket -> ["Claude Code", ...]
+// Servers that said they save meeting notes ({type:"features", meetings}).
+const meetingSockets = new WeakSet();
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.profileName) {
     for (const s of sockets.values()) if (trustedSockets.has(s)) sayHello(s);
@@ -353,6 +367,7 @@ function connectPort(port) {
     try { msg = JSON.parse(data); } catch (_) { return; }
     if (msg.type === "ping") { // server heartbeat: keeps this worker awake
       if (Array.isArray(msg.agents)) noteLiveAgents(msg.agents, sock);
+      if (Array.isArray(msg.clients)) socketClients.set(sock, msg.clients.filter((c) => typeof c === "string").slice(0, 10));
       return;
     }
     if (msg.type === "bridges") {
@@ -362,6 +377,9 @@ function connectPort(port) {
       }
       return;
     }
+    if (msg.type === "meeting_ack") { onMeetingAck(msg); return; } // see "Meeting notes"
+    if (msg.type === "meeting_ctl_ack") { onMeetingCtlAck(msg); return; }
+    if (msg.type === "features") { if (msg.meetings) meetingSockets.add(sock); return; }
     if (msg.type === "pairing_state") {
       // The computer's setting (it may differ from this profile's switch).
       const cur = portState.get(port);
@@ -373,7 +391,8 @@ function connectPort(port) {
     if (params && params.agentId) noteAgentActive(params.agentId, sock);
     let result = null, error = null;
     try {
-      result = await handle(action, params || {});
+      // meeting_request: remember which server asked (its pieces go there).
+      result = await handle(action, action === "meeting_request" ? { ...params, _port: port } : params || {});
     } catch (err) {
       error = err.message || String(err);
     }
@@ -390,6 +409,7 @@ function connectPort(port) {
       if (!gaveUp) setPortState(port, null);
     }
     onBridgeClosed(sock);
+    failMeetingAcks(sock);
   };
   sock.onerror = () => sock.close();
 }
@@ -1421,8 +1441,577 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case "rec:save": return reply(() => finishRecording(msg.name, { replace: msg.replace === true }));
     case "rec:discard": return reply(() => discardRecording());
     case "flows:delete": return reply(() => deleteFlow(msg.name));
+    // Undo in the popup: the flow as it was, then saved back.
+    case "flows:get": return reply(() => getFlow(String(msg.name || "")));
+    case "flows:restore": return reply(() => saveFlow(msg.flow, true));
   }
 });
+
+// ===== Meeting notes (Google Meet) =====
+// The user starts notes on a Google Meet call they're in — from the popup, or
+// with the keyboard shortcut on the Meet tab. Chrome lets an extension record
+// a tab only after the user invoked it on that tab, so an AI can only ASK
+// (meeting_request: the toolbar shows "ASK" and the Meet tab a banner); it
+// can't start a recording itself. While notes run:
+//   offscreen.js records the tab's sound (+ the mic while the user isn't muted
+//     in Meet) and screen pictures, and holds the outbox;
+//   meet.js (in the Meet tab) copies the captions and chat and watches the
+//     mic button and the call ending;
+//   this worker passes every piece to an OtterBridge server ("meeting"
+//     messages, acknowledged), which writes ~/.otterbridge/meetings/<id>/.
+// meeting: { id, tabId, windowId, code, title, startedAt, status:
+// "starting" | "recording" | "saving", by, port, chatNote, captions, mic,
+// micMuted, lines, chat, screens, audioBytes, pending, warnings, speakers,
+// endReason? } — mirrored to storage.session so a worker restart carries on
+// (the offscreen page keeps recording meanwhile). meetingAsk: an AI's pending
+// request, { tabId, at, client, port }. lastMeeting: the last one's summary.
+const MTG_ASK_MS = 10 * 60 * 1000;
+const CAPTIONS_OFF_WARNING = "Meet's captions are off and Otter couldn't switch them on, so there's no transcript. Turn on captions in Meet (press c, or the CC button).";
+const MTG_MAX_MS = 4 * 60 * 60 * 1000; // stop on their own after 4 hours
+const OFFSCREEN_URL = chrome.runtime.getURL("offscreen.html");
+let lastMeeting = null;
+
+const meetingReady = chrome.storage.session.get(["meeting", "meetingAsk", "lastMeeting"]).then(async (r) => {
+  meeting = r.meeting || null;
+  meetingAsk = r.meetingAsk || null;
+  lastMeeting = r.lastMeeting || null;
+  // The recorder page is gone (the extension was reloaded): that recording
+  // ended; what reached the server is kept.
+  if (meeting && !(await hasOffscreen())) {
+    lastMeeting = meetingSummary(meeting, "the Otter extension restarted");
+    meeting = null;
+    await saveMeeting();
+  }
+  refreshBadge();
+}).catch(() => {});
+
+function saveMeeting() {
+  return chrome.storage.session.set({ meeting, meetingAsk, lastMeeting }).catch(() => {});
+}
+let mtgSaveTimer = null;
+function saveMeetingSoon() {
+  clearTimeout(mtgSaveTimer);
+  mtgSaveTimer = setTimeout(saveMeeting, 1000);
+}
+
+async function hasOffscreen() {
+  try {
+    if (chrome.offscreen.hasDocument) return await chrome.offscreen.hasDocument();
+    const ctx = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"], documentUrls: [OFFSCREEN_URL] });
+    return ctx.length > 0;
+  } catch (_) {
+    return false;
+  }
+}
+async function closeOffscreen() {
+  try { if (await hasOffscreen()) await chrome.offscreen.closeDocument(); } catch (_) {}
+}
+const toOffscreen = (msg) => chrome.runtime.sendMessage({ target: "offscreen", ...msg });
+
+// The keyboard shortcut as the user has it set (chrome://extensions/shortcuts).
+async function notesShortcut() {
+  try {
+    const all = await chrome.commands.getAll();
+    const c = all.find((x) => x.name === "meeting-notes");
+    return (c && c.shortcut) || "";
+  } catch (_) {
+    return "";
+  }
+}
+
+// Google Meet calls in this profile; the one the user is most likely in first.
+async function meetTabs() {
+  await lastUserWindowReady;
+  const tabs = (await chrome.tabs.query({ url: "https://meet.google.com/*" })).filter((t) => OtterMeet.meetingCode(t.url));
+  const score = (t) => (t.active && t.windowId === lastUserWindowId ? 3 : 0) + (t.audible ? 2 : 0) + (t.active ? 1 : 0);
+  return tabs.sort((a, b) => score(b) - score(a) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
+}
+
+function refuseBlockedMeet(url) {
+  const rule = OtterConfig.siteRuleFor(url, S.siteRules);
+  if (rule && rule.mode === "block") throw new Error(siteBlockMsg(siteHost(url)));
+}
+
+async function injectMeet(tabId) {
+  await chrome.scripting.executeScript({ target: { tabId }, files: ["meet-core.js", "meet.js"] });
+}
+
+const minutesOf = (m, until = Date.now()) => Math.max(0, Math.round(((m.endedAt || until) - m.startedAt) / 60000));
+
+function meetingSummary(m, reason) {
+  return {
+    id: m.id, title: m.title, code: m.code, startedAt: m.startedAt, endedAt: m.endedAt || Date.now(),
+    minutes: minutesOf(m), lines: m.lines || 0, chat: m.chat || 0, screens: m.screens || 0,
+    audioBytes: m.audioBytes || 0, pending: m.pending || 0, warnings: m.warnings || [],
+    endReason: reason || m.endReason || "",
+  };
+}
+
+function meetingStatus() {
+  if (meeting) {
+    return {
+      state: meeting.status, id: meeting.id, title: meeting.title, code: meeting.code, tabId: meeting.tabId,
+      startedAt: meeting.startedAt, minutes: minutesOf(meeting), lines: meeting.lines || 0, chat: meeting.chat || 0,
+      screens: meeting.screens || 0, audioBytes: meeting.audioBytes || 0, pending: meeting.pending || 0,
+      captions: meeting.captions || "unknown", mic: meeting.mic, micMuted: meeting.micMuted || "unknown",
+      chatNote: meeting.chatNote || null, warnings: meeting.warnings || [],
+    };
+  }
+  const ask = meetingAsk && Date.now() - meetingAsk.at < MTG_ASK_MS ? meetingAsk : null;
+  return { state: ask ? "waiting" : "idle", ...(ask ? { tabId: ask.tabId, client: ask.client } : {}), last: lastMeeting };
+}
+
+function meetingWarn(text) {
+  if (!meeting) return;
+  meeting.warnings = meeting.warnings || [];
+  if (meeting.warnings.includes(text)) return;
+  meeting.warnings.push(text);
+  queueMeta({ warnings: meeting.warnings });
+  saveMeetingSoon();
+}
+
+// Details for meeting.json (merged by the server).
+function queueMeta(meta) {
+  if (!meeting) return;
+  toOffscreen({ type: "enqueue", item: { op: "meta", id: meeting.id, meta } }).catch(() => {});
+}
+
+// The AI app to name in the chat note: the one that asked for these notes,
+// else the app behind the server the notes go to, else the only app
+// connected at all; "" when it can't be told (the note says "my AI
+// assistant").
+function assistantName(tabId) {
+  const ask = meetingAsk && meetingAsk.tabId === tabId && Date.now() - meetingAsk.at < MTG_ASK_MS ? meetingAsk : null;
+  if (ask && ask.client && ask.client !== "Your AI app") return ask.client;
+  const s = meetingSocket();
+  const here = (s && socketClients.get(s)) || [];
+  if (here.length === 1) return here[0];
+  const all = new Set();
+  for (const x of sockets.values()) {
+    if (x.readyState === WebSocket.OPEN && meetingSockets.has(x)) for (const c of socketClients.get(x) || []) all.add(c);
+  }
+  return all.size === 1 ? [...all][0] : "";
+}
+
+// Start notes on a Meet tab. Only from the user: the popup (they clicked
+// Otter on that tab) or the shortcut — Chrome refuses tabCapture otherwise.
+async function startMeeting(tabId, { chatNote, by }) {
+  await meetingReady;
+  await settingsReady;
+  if (meeting) {
+    if (meeting.tabId === tabId && meeting.status !== "saving") return meetingStatus();
+    throw new Error(meeting.status === "saving"
+      ? "The last meeting is still being saved. Try again in a moment."
+      : `Already taking notes on "${meeting.title}". Stop those first.`);
+  }
+  let tab;
+  try { tab = await chrome.tabs.get(tabId); } catch (_) { throw new Error("That tab is gone."); }
+  const code = OtterMeet.meetingCode(tab.url);
+  if (!code) throw new Error("Open the Google Meet call (meet.google.com/abc-defg-hij) and try again there.");
+  refuseBlockedMeet(tab.url);
+  let streamId;
+  try {
+    streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tabId });
+  } catch (e) {
+    throw new Error(/invoked|activeTab|permission/i.test(e.message || "")
+      ? "Chrome only lets Otter record a tab after you click the Otter icon (or press its shortcut) on that tab. Go to the Meet tab and try again from there."
+      : `Chrome wouldn't record the tab: ${e.message}`);
+  }
+  const now = new Date();
+  const ask = meetingAsk && meetingAsk.tabId === tabId && Date.now() - meetingAsk.at < MTG_ASK_MS ? meetingAsk : null;
+  const noteText = OtterConfig.chatNoteText(S, assistantName(tabId));
+  meeting = {
+    id: OtterMeet.meetingId(code, now), tabId, windowId: tab.windowId, code,
+    title: OtterMeet.titleFrom(tab.title, code) || code, startedAt: now.getTime(), status: "starting",
+    by, port: ask ? ask.port : null, chatNote: chatNote ? { asked: true, text: noteText } : null,
+    captions: "unknown", mic: "off", micMuted: "unknown", lines: 0, chat: 0, screens: 0, audioBytes: 0,
+    pending: 0, warnings: [], speakers: [],
+  };
+  meetingAsk = null;
+  await saveMeeting();
+  let profileName = "";
+  try { profileName = (await profileInfo()).name; } catch (_) {}
+  const meta = {
+    title: meeting.title, code, startedAt: new Date(meeting.startedAt).toISOString(), profile: profileName,
+    startedBy: by, screens: S.meetingScreens !== false, mic: S.meetingMic !== false,
+    chatNote: chatNote ? { posted: false, text: noteText } : false,
+  };
+  try {
+    await closeOffscreen(); // a leftover page from an earlier meeting
+    await chrome.offscreen.createDocument({
+      url: "offscreen.html", reasons: ["USER_MEDIA"],
+      justification: "Records the Google Meet tab you chose (and your microphone) for meeting notes.",
+    });
+    const r = await toOffscreen({
+      type: "start", streamId, id: meeting.id, startedAt: meeting.startedAt, meta,
+      screens: S.meetingScreens !== false, mic: S.meetingMic !== false,
+    });
+    if (!r || r.error) throw new Error(r && r.error ? r.error : "the recorder didn't answer");
+    meeting.mic = r.mic;
+    if (r.mic === "denied") meetingWarn("Your microphone isn't allowed for Otter, so only the call's sound is recorded (captions still include what you say). Allow it in Otter's Settings → Meeting notes, choosing \"Allow while visiting the site\".");
+  } catch (e) {
+    meeting = null;
+    await saveMeeting();
+    await closeOffscreen();
+    refreshBadge();
+    throw new Error(`Couldn't start the meeting notes: ${e.message}`);
+  }
+  meeting.status = "recording";
+  await saveMeeting();
+  refreshBadge();
+  chrome.alarms.create("meeting-max", { when: meeting.startedAt + MTG_MAX_MS });
+  try {
+    await injectMeet(tabId);
+    chrome.tabs.sendMessage(tabId, {
+      type: "mtg:begin", startedAt: meeting.startedAt, chatNote: !!chatNote, noteText,
+    }).catch(() => {});
+  } catch (e) {
+    meetingWarn(`Couldn't read the Meet page, so there's no transcript (${e.message}). Sound and screen pictures are still recorded.`);
+  }
+  mtgLog(`notes started on ${code} (${by})`);
+  return meetingStatus();
+}
+
+// Stop and save. waitMs: how long to wait for the last pieces to reach the
+// server; whatever is left keeps trying in the background ("saving").
+let stopping = null;
+function stopMeeting(reason, waitMs = 20000) {
+  stopping ??= (async () => {
+    await meetingReady;
+    if (!meeting || meeting.status === "saving") return meeting ? meetingStatus() : { state: "idle", last: lastMeeting };
+    if (meeting.status === "starting") return meetingStatus(); // a second in: let it start first
+    const m = meeting;
+    m.status = "saving";
+    m.endedAt = Date.now();
+    m.endReason = reason;
+    await saveMeeting();
+    refreshBadge();
+    chrome.alarms.clear("meeting-max").catch(() => {});
+    // The last caption lines from the page.
+    try {
+      const res = await Promise.race([chrome.tabs.sendMessage(m.tabId, { type: "mtg:end" }), sleep(3000).then(() => null)]);
+      if (res) {
+        if (res.lines && res.lines.length) addLines("captions", res.lines);
+        if (res.chat && res.chat.length) addLines("chat", res.chat);
+      }
+    } catch (_) {}
+    queueMeta({
+      endedAt: new Date(m.endedAt).toISOString(), endReason: reason, speakers: m.speakers || [],
+      counts: { lines: m.lines, chat: m.chat, screens: m.screens }, warnings: m.warnings || [],
+      chatNote: m.chatNote || null,
+    });
+    let r = null;
+    try { r = await toOffscreen({ type: "stop", waitMs }); } catch (_) {}
+    if (r && typeof r.screens === "number") m.screens = r.screens;
+    if (r && typeof r.audioBytes === "number") m.audioBytes = r.audioBytes;
+    m.pending = r && typeof r.pending === "number" ? r.pending : 0;
+    lastMeeting = meetingSummary(m, reason);
+    if (!m.pending) {
+      meeting = null;
+      await closeOffscreen();
+    }
+    await saveMeeting();
+    refreshBadge();
+    mtgLog(`notes stopped (${reason})`);
+    return { state: m.pending ? "saving" : "saved", ...lastMeeting };
+  })().finally(() => { stopping = null; });
+  return stopping;
+}
+
+// Caption / chat lines from the Meet tab -> the outbox.
+function addLines(file, lines) {
+  if (!meeting || !Array.isArray(lines) || !lines.length) return;
+  const clean = lines.slice(0, 500).map((l) => ({
+    t: Math.max(0, Math.round(Number(l.t) || 0)),
+    who: String(l.who || "").slice(0, 80),
+    text: String(l.text || "").slice(0, 4000),
+  })).filter((l) => l.text);
+  if (!clean.length) return;
+  if (file === "captions") {
+    meeting.lines += clean.length;
+    const sp = new Set(meeting.speakers || []);
+    for (const l of clean) if (l.who && sp.size < 200) sp.add(l.who);
+    if (sp.size !== (meeting.speakers || []).length) {
+      meeting.speakers = [...sp];
+      queueMeta({ speakers: meeting.speakers });
+    }
+  } else {
+    meeting.chat += clean.length;
+  }
+  toOffscreen({ type: "enqueue", item: { op: "lines", id: meeting.id, file, lines: clean } }).catch(() => {});
+  saveMeetingSoon();
+}
+
+// A line in the extension's own console (the server logs its side).
+function mtgLog(text) { console.log(`[otter] meeting: ${text}`); }
+
+// ----- To the server -----
+// The socket a meeting's pieces go to: the server whose AI asked for the
+// notes, else the registry, else any connected one — among servers that save
+// meeting notes (an older OtterBridge still running for another AI app
+// doesn't). Every server writes to the same ~/.otterbridge/meetings, so
+// switching mid-meeting is fine.
+function meetingSocket() {
+  const ok = (s) => s && s.readyState === WebSocket.OPEN && trustedSockets.has(s) && meetingSockets.has(s);
+  if (meeting && meeting.port && ok(sockets.get(meeting.port))) return sockets.get(meeting.port);
+  if (ok(sockets.get(REGISTRY_PORT))) return sockets.get(REGISTRY_PORT);
+  for (const s of sockets.values()) if (ok(s)) return s;
+  return null;
+}
+let mtgN = Date.now() % 1e9;
+const mtgAcks = new Map(); // n -> { resolve, timer, sock }
+function sendMeetingItem(item) {
+  const sock = meetingSocket();
+  if (!sock) return Promise.resolve({ ok: false });
+  const n = ++mtgN;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => { mtgAcks.delete(n); resolve({ ok: false }); }, 15000);
+    mtgAcks.set(n, { resolve, timer, sock });
+    try {
+      sock.send(JSON.stringify({ type: "meeting", n, ...item }));
+    } catch (_) {
+      clearTimeout(timer);
+      mtgAcks.delete(n);
+      resolve({ ok: false });
+    }
+  });
+}
+function onMeetingAck(msg) {
+  const a = mtgAcks.get(msg.n);
+  if (!a) return;
+  clearTimeout(a.timer);
+  mtgAcks.delete(msg.n);
+  a.resolve(msg.ok ? { ok: true } : msg.fatal ? { drop: true, error: String(msg.error || "") } : { ok: false });
+}
+// Where meetings are saved, how long they're kept, open a folder: answered
+// by a server (it owns the files), for the settings page and the popup.
+const mtgCtlAcks = new Map(); // n -> { resolve, reject, timer, sock }
+function meetingControl(op, args = {}) {
+  const sock = meetingSocket();
+  if (!sock) {
+    return Promise.reject(new Error("Start your AI app (with OtterBridge 0.14 or newer) to see or change this."));
+  }
+  const n = ++mtgN;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { mtgCtlAcks.delete(n); reject(new Error("OtterBridge didn't answer. Try again.")); }, 15000);
+    mtgCtlAcks.set(n, { resolve, reject, timer, sock });
+    sock.send(JSON.stringify({ type: "meeting_ctl", n, op, ...args }));
+  });
+}
+function onMeetingCtlAck(msg) {
+  const a = mtgCtlAcks.get(msg.n);
+  if (!a) return;
+  clearTimeout(a.timer);
+  mtgCtlAcks.delete(msg.n);
+  if (msg.ok) a.resolve(msg.result || {});
+  else a.reject(new Error(String(msg.error || "OtterBridge refused it.")));
+}
+
+function failMeetingAcks(sock) {
+  for (const [n, a] of mtgCtlAcks) {
+    if (a.sock !== sock) continue;
+    clearTimeout(a.timer);
+    mtgCtlAcks.delete(n);
+    a.reject(new Error("OtterBridge disconnected. Try again."));
+  }
+  for (const [n, a] of mtgAcks) {
+    if (a.sock !== sock) continue;
+    clearTimeout(a.timer);
+    mtgAcks.delete(n);
+    a.resolve({ ok: false });
+  }
+}
+
+// ----- Messages: the recorder page, the Meet tab, the popup -----
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("mtg:") || sender.id !== chrome.runtime.id) return;
+  const page = !sender.tab ? String(sender.url || "").split(/[?#]/)[0] : "";
+  const fromOffscreen = page === OFFSCREEN_URL;
+  const fromUi = page === chrome.runtime.getURL("popup.html") || page === chrome.runtime.getURL("options.html");
+  const fromMeet = !!sender.tab && !!meeting && sender.tab.id === meeting.tabId && sender.frameId === 0;
+  const reply = (fn) => {
+    Promise.resolve().then(fn).then((r) => sendResponse(r), (e) => sendResponse({ error: e.message || String(e) }));
+    return true;
+  };
+  if (fromOffscreen) {
+    switch (msg.type) {
+      case "mtg:out": return reply(() => sendMeetingItem(msg.item || {}));
+      case "mtg:progress":
+        if (meeting) {
+          meeting.pending = msg.pending || 0;
+          if (typeof msg.screens === "number" && meeting.status !== "saving") meeting.screens = msg.screens;
+          if (typeof msg.audioBytes === "number" && msg.audioBytes) meeting.audioBytes = msg.audioBytes;
+          saveMeetingSoon();
+        }
+        return;
+      case "mtg:warn": meetingWarn(String(msg.text || "")); return;
+      case "mtg:trackEnded": stopMeeting("the Meet tab stopped being recorded (closed or reloaded)"); return;
+      case "mtg:drained":
+        // The last pieces of a stopped meeting reached the server.
+        if (meeting && meeting.status === "saving") {
+          if (lastMeeting && lastMeeting.id === meeting.id) lastMeeting.pending = 0;
+          meeting = null;
+          saveMeeting();
+          closeOffscreen();
+          refreshBadge();
+        }
+        return;
+    }
+    return;
+  }
+  if (fromMeet) {
+    switch (msg.type) {
+      case "mtg:lines": addLines(msg.file === "chat" ? "chat" : "captions", msg.lines); return;
+      case "mtg:callEnded": stopMeeting("the call ended"); return;
+      case "mtg:state":
+        if (msg.captions) meeting.captions = msg.captions;
+        if (msg.captionsFailed) meetingWarn(CAPTIONS_OFF_WARNING);
+        if (msg.captions === "on" && meeting.warnings && meeting.warnings.includes(CAPTIONS_OFF_WARNING)) {
+          meeting.warnings = meeting.warnings.filter((w) => w !== CAPTIONS_OFF_WARNING); // switched on by hand since
+          queueMeta({ warnings: meeting.warnings });
+        }
+        if (msg.captionsQuiet) meetingWarn("No captions for a while. If people are talking, Meet's page may have changed and the transcript may be missing; the sound is still recorded.");
+        if (msg.mic) {
+          meeting.micMuted = msg.mic;
+          toOffscreen({ type: "mute", live: msg.mic === "live" }).catch(() => {});
+          if (msg.mic === "unknown" && meeting.mic === "ready") meetingWarn("Couldn't tell whether you're muted in Meet, so your microphone isn't being recorded (captions still include what you say).");
+        }
+        if (msg.chatNote) {
+          const text = meeting.chatNote && meeting.chatNote.text;
+          meeting.chatNote = { ...msg.chatNote, ...(text ? { text } : {}) };
+          queueMeta({ chatNote: meeting.chatNote });
+          if (msg.chatNote.error) meetingWarn(`The chat note wasn't posted: ${msg.chatNote.error} Tell people yourself that notes are being taken.`);
+        }
+        saveMeetingSoon();
+        return;
+    }
+    return;
+  }
+  if (fromUi) {
+    switch (msg.type) {
+      case "mtg:popup":
+        return reply(async () => {
+          await meetingReady;
+          await settingsReady;
+          let here = null;
+          try { here = msg.tabId != null ? await chrome.tabs.get(msg.tabId) : null; } catch (_) {}
+          const code = here ? OtterMeet.meetingCode(here.url) : null;
+          const rule = here ? OtterConfig.siteRuleFor(here.url, S.siteRules) : null;
+          return {
+            status: meetingStatus(),
+            here: !!(meeting && here && meeting.tabId === here.id),
+            canStart: !!code && !(rule && rule.mode === "block") && !meeting,
+            isMeet: !!code,
+            blocked: !!(rule && rule.mode === "block"),
+            asked: !!(meetingAsk && here && meetingAsk.tabId === here.id && Date.now() - meetingAsk.at < MTG_ASK_MS),
+            askClient: meetingAsk ? meetingAsk.client || "" : "",
+            chatNote: S.meetingChatNote !== false,
+            noteText: OtterConfig.chatNoteText(S, here ? assistantName(here.id) : ""),
+            noteCustom: !!String(S.meetingChatNoteText || "").trim(),
+            shortcut: await notesShortcut(),
+          };
+        });
+      case "mtg:start": return reply(() => startMeeting(msg.tabId, { chatNote: msg.chatNote === true, by: "popup" }));
+      case "mtg:stop": return reply(() => stopMeeting("stopped in the Otter popup"));
+      case "mtg:settings":
+        return reply(() => msg.op === "set"
+          ? meetingControl("set", {
+            ...(msg.folder !== undefined ? { folder: String(msg.folder).slice(0, 300) } : {}),
+            ...(msg.maxAgeDays !== undefined ? { maxAgeDays: Number(msg.maxAgeDays) } : {}),
+          })
+          : meetingControl("get"));
+      case "mtg:recent": return reply(() => meetingControl("recent"));
+      case "mtg:open":
+        return reply(() => meetingControl("open", OtterMeet.ID_RE.test(String(msg.id || "")) ? { id: msg.id } : {}));
+    }
+  }
+});
+
+// The shortcut: start notes on this Meet tab, or stop them.
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== "meeting-notes" || !tab) return;
+  await meetingReady;
+  await settingsReady;
+  try {
+    if (meeting && meeting.tabId === tab.id) await stopMeeting("stopped with the shortcut");
+    else await startMeeting(tab.id, { chatNote: S.meetingChatNote !== false, by: "shortcut" });
+  } catch (e) {
+    if (OtterMeet.meetingCode(tab.url)) {
+      try {
+        await injectMeet(tab.id);
+        chrome.tabs.sendMessage(tab.id, { type: "mtg:ask", text: `Otter: ${e.message}` }).catch(() => {});
+      } catch (_) {}
+    }
+  }
+});
+
+// The Meet tab closed, left the call's page, or reloaded.
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  await meetingReady;
+  if (meeting && meeting.tabId === tabId && meeting.status !== "saving") stopMeeting("the Meet tab was closed");
+  if (meetingAsk && meetingAsk.tabId === tabId) { meetingAsk = null; saveMeeting(); refreshBadge(); }
+});
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  if (!info.url && info.status !== "complete") return;
+  await meetingReady;
+  if (!meeting || meeting.tabId !== tabId || meeting.status === "saving") return;
+  if (info.url && OtterMeet.meetingCode(info.url) !== meeting.code) {
+    stopMeeting("the Meet tab left the call");
+  } else if (info.status === "complete" && OtterMeet.meetingCode(tab.url) === meeting.code) {
+    // Reloaded within the call: the page lost its caption reader.
+    try {
+      await injectMeet(tabId);
+      chrome.tabs.sendMessage(tabId, {
+        type: "mtg:begin", startedAt: meeting.startedAt, chatNote: false,
+        noteText: meeting.chatNote && meeting.chatNote.text ? meeting.chatNote.text : "",
+      }).catch(() => {});
+    } catch (_) {}
+  }
+});
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name === "meeting-max") stopMeeting("4 hours passed (the longest a meeting is recorded)");
+  if (alarm.name === "meeting-ask") {
+    await meetingReady;
+    if (meetingAsk && Date.now() - meetingAsk.at >= MTG_ASK_MS) {
+      meetingAsk = null;
+      saveMeeting();
+    }
+    refreshBadge();
+  }
+});
+
+// ----- For the server's tools -----
+// An AI asks for notes: find the Meet call, show the request; the user starts.
+async function requestMeeting(p) {
+  await meetingReady;
+  await settingsReady;
+  if (meeting) return meetingStatus();
+  const tabs = await meetTabs();
+  if (!tabs.length) {
+    throw new Error("No Google Meet call is open in this Chrome profile. Ask the user to join the call in Chrome first.");
+  }
+  const tab = tabs[0];
+  refuseBlockedMeet(tab.url);
+  const client = String(p.client || "Your AI app").slice(0, 40);
+  meetingAsk = { tabId: tab.id, at: Date.now(), client, port: p._port || null };
+  await saveMeeting();
+  refreshBadge();
+  chrome.alarms.create("meeting-ask", { when: meetingAsk.at + MTG_ASK_MS + 1000 });
+  const shortcut = await notesShortcut();
+  try {
+    await injectMeet(tab.id);
+    await chrome.tabs.sendMessage(tab.id, {
+      type: "mtg:ask",
+      text: `${client} asked to take notes on this call. To start, click the Otter icon in Chrome's toolbar ` +
+        `and press "Take notes"${shortcut ? `, or press ${shortcut} here` : ""}.`,
+    });
+  } catch (_) {}
+  return {
+    state: "waiting", tabId: tab.id, code: OtterMeet.meetingCode(tab.url),
+    title: OtterMeet.titleFrom(tab.title, OtterMeet.meetingCode(tab.url)) || OtterMeet.meetingCode(tab.url),
+    shortcut, calls: tabs.length,
+  };
+}
 
 // ===== Cursor orchestration =====
 // Animate the fake cursor (content script) while firing real CDP mouseMoved
@@ -2022,6 +2611,10 @@ async function handle(action, p) {
   if (action === "rec_status") { await recordingReady; return recStatus(); }
   if (action === "rec_stop") return finishRecording(p.name, { uniquify: true });
   if (action === "rec_discard") return discardRecording();
+  // ----- Meeting notes (this profile; the user starts them) -----
+  if (action === "meeting_request") return requestMeeting(p);
+  if (action === "meeting_status") { await meetingReady; return meetingStatus(); }
+  if (action === "meeting_stop") return stopMeeting("stopped by the AI", Math.min(Number(p.waitMs) || 20000, 40000));
   if (action === "flows_list") return listFlows();
   if (action === "flows_get") return getFlow(String(p.name || ""));
   if (action === "flows_save") return saveFlow(p.flow, p.replace === true);

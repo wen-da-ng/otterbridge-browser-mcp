@@ -1,5 +1,74 @@
 # Changelog
 
+## 0.14.0 — 2026-12-09
+
+### Added
+
+- **Meeting notes in Google Meet.** On a Meet call, click the Otter icon and
+  press **Take notes** (or press Alt+Shift+N on the call). Otter turns on
+  Meet's captions and saves each line with the speaker's name and time,
+  records the call's sound and (only while you're not muted in Meet) your
+  microphone, keeps a picture each time the shared screen changes, and can
+  post a chat message saying notes are being taken (on by default). Notes
+  stop when you leave the call. Everything is saved on this computer (see
+  below for where).
+- **`meeting_notes`** (`start` / `status` / `stop`). `start` only asks:
+  the toolbar shows **ASK** and the call a banner, and the user starts the
+  notes. Chrome lets an extension record a tab only after the user invokes
+  it there.
+- **`meetings`** (`list` / `read` / `save_summary`): read a meeting's
+  transcript (paged `[hh:mm:ss] Name: words` lines), chat, details, or its
+  screen pictures as images; save the AI's summary as `summary.md` in the
+  meeting's folder.
+- Meetings are saved where people look: **Documents\OtterBridge Meetings**,
+  one folder per meeting ("2026-12-09 00.42 Launch sync") with
+  `transcript.txt`, `summary.md` and `screens\` on top and the machine files
+  in `data\`. Choose another folder in the settings (**Open folder** there and
+  in the popup).
+- Cleanup: false starts (under a minute, nothing said) are deleted, sound
+  after 30 days, and whole meetings after an age you choose (off by
+  default). Only meeting folders Otter created are ever deleted.
+- Extension settings → **Meeting notes**: the chat note and its wording
+  (your own message, up to 500 characters, with `{assistant}` for your AI
+  app's name; previewed in the popup). The default names your AI app
+  ("…with Claude Code…"), not Otter.
+  recording the mic, screen pictures, and a button to allow the microphone
+  once.
+
+### Changed
+
+- **The Otter popup and settings are redesigned** in the OtterBridge design
+  language, light and dark. The popup shows one card for the tab you're on
+  (a Meet call, a recording, a website with its site rule), then Full Auto
+  and Speed, then rows that open their own screens: Connection (pairing),
+  Saved flows (delete with Undo), Meetings (recent ones, open their folder)
+  and This browser. Pairing only shows on the home screen when something
+  needs you. Settings has four sections: General, Safety, Meeting notes,
+  and Cursor & typing (fine-tune sliders folded away).
+- **Speed is one control**: Watch, Fast or Instant. This replaces the
+  Natural / Fast / Instant presets and the separate "Fast mode" switch.
+  Existing settings carry over: Fast mode on reads as Instant.
+- Show cursor and Close agent windows moved to Settings → General.
+- Fonts (Atkinson Hyperlegible Next, JetBrains Mono, OFL) are bundled with the
+  extension; nothing loads from the network.
+
+### Notes
+
+- The extension asks for two new permissions, `tabCapture` and `offscreen`,
+  and adds a keyboard shortcut. Reload it at chrome://extensions; Chrome may
+  ask you to approve the new permissions.
+- `OTTERBRIDGE_MEETING_AUDIO_DAYS` (default 30; `0` keeps sound) and
+  `OTTERBRIDGE_MEETINGS_DIR` (the default folder) can be set in the MCP
+  config.
+- A site rule that blocks meet.google.com turns meeting notes off.
+- Screen pictures show what the Meet tab shows: other people's shared
+  screens, but not your own (Meet shows only a notice while you present).
+- The caption reader depends on Meet's page layout, which Google changes
+  without notice. If it breaks, `status` warns you and the sound and pictures
+  are still saved.
+- Nothing else changes: the other 44 tools, approvals, site rules, pairing
+  and profiles work as before.
+
 ## 0.13.0 — 2026-11-22
 
 ### Added

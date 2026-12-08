@@ -136,8 +136,9 @@ async function main() {
       "list_profiles", "use_profile", "pair_browser",
       "throttle", "perf_audit", "perf_record", "css_coverage",
       "record_flow", "flows", "run_flow",
+      "meeting_notes", "meetings",
     ].sort();
-    ok("tools/list has all 44 tools", JSON.stringify(tools) === JSON.stringify(expected), `got ${JSON.stringify(tools)}`);
+    ok("tools/list has all 46 tools", JSON.stringify(tools) === JSON.stringify(expected), `got ${JSON.stringify(tools)}`);
 
     const rp = await client.callTool({ name: "read_page", arguments: {} });
     ok("read_page returns JSON text", firstText(rp).includes("example.com"));
