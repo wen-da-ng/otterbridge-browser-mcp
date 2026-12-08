@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.14.1 — 2026-12-09
+
+### Security
+
+- `ws` 8.21.0 → **8.23.1** (the extension bridge): fixes a memory-exhaustion
+  denial of service through unbounded automatic pong replies
+  (GHSA advisory, Dependabot #42).
+- `cross-spawn` 7.0.6 → **7.1.2** (comes with the MCP SDK): fixes command and
+  argument injection on Windows (Dependabot #41, #43, #44). OtterBridge never
+  spawns programs through it, but the patched version ships anyway.
+
+### Notes
+
+- No feature changes. The extension only changes its version number; no
+  reload is needed beyond the usual update.
+
 ## 0.14.0 — 2026-12-09
 
 ### Added

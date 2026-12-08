@@ -117,7 +117,7 @@ async function audit(
   }
 }
 
-const SERVER_VERSION = "0.14.0";
+const SERVER_VERSION = "0.14.1";
 
 // ===== Pairing =====
 // The extension and every server share one secret, the pairing code, and prove
